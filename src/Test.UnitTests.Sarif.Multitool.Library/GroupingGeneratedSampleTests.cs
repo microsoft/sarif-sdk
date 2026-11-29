@@ -129,7 +129,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
 
             string configuration = InferConfigurationFromAssemblyPath(testAssemblyDirectory) ?? "Release";
             string multitoolPath = Path.Combine(
-                repoRoot, "bld", "bin", $"AnyCPU_{configuration}", "Sarif.Multitool", "net8.0", "Sarif.Multitool.dll");
+                repoRoot, "bld", "bin", $"AnyCPU_{configuration}", "Sarif.Multitool", "net10.0", "Sarif.Multitool.dll");
             if (!File.Exists(multitoolPath))
             {
                 _output.WriteLine($"Sarif.Multitool.dll not found at '{multitoolPath}'; skipping (build the multitool to enable this gate).");

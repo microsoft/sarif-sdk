@@ -18,9 +18,9 @@ jobs:
 
     steps:
       - task: UseDotNet@2
-        displayName: .NET 8.0 sdk
+        displayName: .NET 10.0 sdk
         inputs:
-          version: "8.0.x"
+          version: "10.0.x"
           packageType: sdk
 
       # Build and test
@@ -41,6 +41,12 @@ jobs:
     pool:
       vmImage: "windows-latest"
     steps:
+      - task: UseDotNet@2
+        displayName: .NET 10.0 sdk
+        inputs:
+          version: "10.0.x"
+          packageType: sdk
+
       # BuildMultitoolForNpm.ps1 compiles the TypeScript packages too, so Node must be on
       # the PATH before it runs.
       - task: NodeTool@0
