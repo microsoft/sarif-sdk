@@ -48,6 +48,11 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
         }
     }
 
+    [CollectionDefinition("TestsUsingCurrentDirectory", DisableParallelization = true)]
+    public class TestsUsingCurrentDirectoryCollection
+    {
+    }
+
     [Collection("TestsUsingCurrentDirectory")]
     public class FileSpecifierTests : IClassFixture<FileSpecifierTestsFixture>
     {
