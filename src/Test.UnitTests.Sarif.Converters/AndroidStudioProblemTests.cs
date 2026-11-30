@@ -288,7 +288,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Converters
         public void AndroidStudioProblem_ParseDoesNotDependOnElementOrder()
         {
             XElement xml = CreateDefaultProblem();
-            IList<XElement> elements = xml.Elements().Shuffle();
+            IList<XElement> elements = EnumerableExtensions.Shuffle(xml.Elements());
             xml.Elements().Remove();
             xml.Add(elements);
 

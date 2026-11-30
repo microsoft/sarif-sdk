@@ -86,7 +86,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Taxonomies
                 return;
             }
 
-            string multitoolPath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(testAssemblyDirectory) ?? string.Empty, "..", "Sarif.Multitool", "net8.0", "Sarif.Multitool.dll"));
+            string multitoolPath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(testAssemblyDirectory) ?? string.Empty, "..", "Sarif.Multitool", "net10.0", "Sarif.Multitool.dll"));
             if (!File.Exists(multitoolPath))
             {
                 _output.WriteLine($"Sarif.Multitool.dll not found at '{multitoolPath}'; skipping.");
@@ -247,7 +247,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Taxonomies
             // layout the test assembly itself was loaded from. If the build
             // skipped Sarif.Multitool we soft-skip rather than fail; this test
             // is a fixture guard, not a build-output guard.
-            string multitoolPath = Path.Combine(Path.GetDirectoryName(testAssemblyDirectory) ?? string.Empty, "..", "Sarif.Multitool", "net8.0", "Sarif.Multitool.dll");
+            string multitoolPath = Path.Combine(Path.GetDirectoryName(testAssemblyDirectory) ?? string.Empty, "..", "Sarif.Multitool", "net10.0", "Sarif.Multitool.dll");
             multitoolPath = Path.GetFullPath(multitoolPath);
             if (!File.Exists(multitoolPath))
             {
@@ -557,7 +557,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Taxonomies
 
         private static string InferConfigurationFromAssemblyPath(string assemblyDirectory)
         {
-            // assemblyDirectory looks like .../bld/bin/AnyCPU_Release/Test.UnitTests.Sarif/net8.0
+            // assemblyDirectory looks like .../bld/bin/AnyCPU_Release/Test.UnitTests.Sarif/net10.0
             // Walk up looking for an "AnyCPU_<Config>" segment.
             DirectoryInfo dir = new DirectoryInfo(assemblyDirectory);
             while (dir != null)
