@@ -13,6 +13,9 @@ Each release entry below is prefixed with one of:
 
 Entries are terse by design: one line per change, present-tense behavior, complete but only essential data. No issue/PR archaeology or narrative — that history lives in the engineering system.
 
+## **UNRELEASED**
+* BRK: `@microsoft/sarif` and `@microsoft/sarif-multitool-ts` require Node.js 22 or later.
+
 ## **v5.9.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.9.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.9.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.9.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.9.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.9.0)
 * BRK: `Sarif.Multitool` targets .NET 10 instead of .NET 8; .NET tool users must install the .NET 10 runtime.
 * NEW: `SarifJson` and `ResultLogWriter` expose SARIF serialization, errors, prerelease conversion, and streaming without requiring callers to reference Newtonsoft.Json types.
