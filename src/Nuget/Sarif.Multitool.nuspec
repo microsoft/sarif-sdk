@@ -29,8 +29,14 @@
           exclude="bld\bin\$platform$_$configuration$\Sarif.Multitool\Publish\net462\Sarif*;bld\bin\$platform$_$configuration$\Sarif.Multitool\Publish\net462\WorkItems.dll;" />
     <file src="bld\bin\Signing\net462\**"
           target="tools\net462" />
-    <file src="bld\bin\Signing\net461\**"
-          target="tools\net462" />
+
+    <file src="bld\bin\$platform$_$configuration$\Sarif.Multitool\Publish\net472\Sarif.Multitool.exe.config"
+          target="tools\net472" />
+    <file src="bld\bin\$platform$_$configuration$\Sarif.Multitool\Publish\net472\**"
+          target="tools\net472"
+          exclude="bld\bin\$platform$_$configuration$\Sarif.Multitool\Publish\net472\Sarif*;bld\bin\$platform$_$configuration$\Sarif.Multitool\Publish\net472\WorkItems.dll;" />
+    <file src="bld\bin\Signing\net472\**"
+          target="tools\net472" />
 
     <!-- net10.0 packs to tools\TargetFramework\any\* for compatibility with dotnet tool install -->
     <file src="bld\bin\$platform$_$configuration$\Sarif.Multitool\Publish\net10.0\**"
