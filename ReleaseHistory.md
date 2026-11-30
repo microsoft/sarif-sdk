@@ -13,8 +13,12 @@ Each release entry below is prefixed with one of:
 
 Entries are terse by design: one line per change, present-tense behavior, complete but only essential data. No issue/PR archaeology or narrative — that history lives in the engineering system.
 
-## **v5.9.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.9.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.9.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.9.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.9.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.9.0)
+## **UNRELEASED**
 * BRK: `Sarif.Multitool` targets .NET 10 instead of .NET 8; .NET tool users must install the .NET 10 runtime.
+* BRK: `Sarif.Driver`, `Sarif.Multitool.Library`, `Sarif.WorkItems`, and `Microsoft.WorkItems` replace their `net461` assets with `net462`; consumers of those assets must target .NET Framework 4.6.2 or later.
+* NEW: `Sarif.Sdk`, `Sarif.Converters`, `Sarif.Driver`, `Sarif.Multitool.Library`, `Sarif.WorkItems`, `Microsoft.WorkItems`, and `Sarif.Multitool` add `net472` targets.
+
+## **v5.9.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.9.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.9.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.9.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.9.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.9.0)
 * NEW: `SarifJson` and `ResultLogWriter` expose SARIF serialization, errors, prerelease conversion, and streaming without requiring callers to reference Newtonsoft.Json types.
 * BUG: `GHAzDO1016.ProvideRequiredLocationProperties` and `GH1016.ProvideRequiredLocationProperties` report locations missing `physicalLocation` during validation.
 * BUG: `GHAzDO1017.ProvideRequiredPhysicalLocationProperties` enforces required `artifactLocation` and `region` properties and region consistency checks.

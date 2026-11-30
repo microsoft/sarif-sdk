@@ -35,12 +35,12 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0</TargetFrameworks>
     <!-- net462 is the current minimal supported .NET framework. -->
-    <TargetFrameworks Condition="$(OS) == 'Windows_NT'">$(TargetFrameworks);net462</TargetFrameworks>
+    <TargetFrameworks Condition="$(OS) == 'Windows_NT'">$(TargetFrameworks);net462;net472</TargetFrameworks>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="CommandLineParser" />
-    <PackageReference Include="System.Private.Uri" Condition="'$(TargetFramework)' == 'net462'" />
+    <PackageReference Include="System.Private.Uri" Condition="'$(TargetFramework)' == 'net462' Or '$(TargetFramework)' == 'net472'" />
   </ItemGroup>
 
   <ItemGroup>

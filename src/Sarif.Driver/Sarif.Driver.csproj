@@ -9,7 +9,7 @@
 
   <PropertyGroup>
     <TargetFrameworks>netstandard2.0</TargetFrameworks>
-    <TargetFrameworks Condition="$(OS) == 'Windows_NT'">$(TargetFrameworks);net461</TargetFrameworks>
+    <TargetFrameworks Condition="$(OS) == 'Windows_NT'">$(TargetFrameworks);net462;net472</TargetFrameworks>
     <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
   </PropertyGroup>
 
@@ -50,6 +50,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Condition="'$(TargetFramework)' == 'net45'" Include="System.Net.Http" />
+    <Reference Condition="'$(TargetFramework)' == 'net45' Or '$(TargetFramework)' == 'net472'" Include="System.Net.Http" />
+    <Reference Condition="'$(TargetFramework)' == 'net472'" Include="System.IO.Compression" />
   </ItemGroup>
 </Project>
