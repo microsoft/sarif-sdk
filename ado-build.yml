@@ -49,10 +49,11 @@ jobs:
 
       # BuildMultitoolForNpm.ps1 compiles the TypeScript packages too, so Node must be on
       # the PATH before it runs.
-      - task: NodeTool@0
+      - task: UseNode@1
         displayName: Use Node.js LTS
         inputs:
-          versionSpec: "20.x"
+          versionSource: spec
+          version: "24.x"
 
       # Build and stage every npm package: the .NET multitool platform packages and the
       # native-TypeScript @microsoft/sarif and @microsoft/sarif-multitool-ts packages.
@@ -62,10 +63,11 @@ jobs:
           targetType: filePath
           filePath: ./scripts/BuildMultitoolForNpm.ps1
 
-      - task: NodeTool@0
+      - task: UseNode@1
         displayName: Use Node.js LTS
         inputs:
-          versionSpec: "20.x"
+          versionSource: spec
+          version: "24.x"
 
       # Build @microsoft/sarif and @microsoft/sarif-multitool-ts for npm
       - task: PowerShell@2

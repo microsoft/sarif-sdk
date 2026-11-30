@@ -14,6 +14,7 @@ Each release entry below is prefixed with one of:
 Entries are terse by design: one line per change, present-tense behavior, complete but only essential data. No issue/PR archaeology or narrative — that history lives in the engineering system.
 
 ## **UNRELEASED**
+* BRK: `@microsoft/sarif` and `@microsoft/sarif-multitool-ts` require Node.js 22 or later.
 * BRK: `Sarif.Multitool` targets .NET 10 instead of .NET 8; .NET tool users must install the .NET 10 runtime.
 * BRK: `Sarif.Driver`, `Sarif.Multitool.Library`, `Sarif.WorkItems`, and `Microsoft.WorkItems` replace their `net461` assets with `net462`; consumers of those assets must target .NET Framework 4.6.2 or later.
 * NEW: `Sarif.Sdk`, `Sarif.Converters`, `Sarif.Driver`, `Sarif.Multitool.Library`, `Sarif.WorkItems`, `Microsoft.WorkItems`, and `Sarif.Multitool` add `net472` targets.

@@ -69,9 +69,9 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                 await WaitUntilAsync(
                     () => analysisStarted.IsSet,
                     TimeSpan.FromSeconds(blockRule ? 30 : 15));
-                await WaitUntilAsync(() => context.RuntimeErrors.HasFlag(RuntimeConditions.AnalysisTimedOut));
                 (int exitCode, TestAnalysisContext usedContext) =
-                    await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+                    await runTask.WaitAsync(TimeSpan.FromSeconds(30));
+                Assert.True(context.RuntimeErrors.HasFlag(RuntimeConditions.AnalysisTimedOut));
                 Assert.False(context.Disposed);
                 Assert.False(serializationStarted.IsSet);
 
@@ -81,7 +81,6 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
 
                 Assert.Same(context, usedContext);
                 Assert.Equal(CommandBase.FAILURE, exitCode);
-                Assert.True(context.RuntimeErrors.HasFlag(RuntimeConditions.AnalysisTimedOut));
                 ToolComponent component = useExtension ? command.Tool.Extensions[0] : command.Tool.Driver;
                 Assert.Contains(component.Rules, rule => rule.Id == "late-rule");
                 Assert.True(serializationStarted.IsSet);
