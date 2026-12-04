@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft. All rights reserved.
+// Copyright (c) Microsoft. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System;
@@ -18,6 +18,10 @@ namespace Microsoft.CodeAnalysis.Sarif.Serialization
     /// </summary>
     public static class SarifJson
     {
+        // Newtonsoft caches type contracts per resolver instance, so a shared resolver avoids
+        // rebuilding contracts for the whole SARIF object model on every call.
+        private static readonly SarifContractResolver s_contractResolver = new SarifContractResolver();
+
         public static string Serialize<T>(T value, SarifJsonOptions options = null)
         {
             using (var textWriter = new StringWriter(options?.Culture))
@@ -195,11 +199,11 @@ namespace Microsoft.CodeAnalysis.Sarif.Serialization
             }
         }
 
-        private static JsonSerializer CreateSerializer(SarifJsonOptions options)
+        internal static JsonSerializer CreateSerializer(SarifJsonOptions options)
         {
             var settings = new JsonSerializerSettings
             {
-                ContractResolver = new SarifContractResolver(),
+                ContractResolver = s_contractResolver,
                 Culture = options?.Culture ?? CultureInfo.InvariantCulture,
                 Formatting = options?.WriteIndented == true ? Formatting.Indented : Formatting.None,
                 NullValueHandling = options?.IgnoreNullValues == true
