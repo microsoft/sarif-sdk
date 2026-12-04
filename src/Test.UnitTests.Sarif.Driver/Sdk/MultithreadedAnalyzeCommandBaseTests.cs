@@ -27,6 +27,7 @@ using Xunit.Abstractions;
 
 namespace Microsoft.CodeAnalysis.Sarif.Driver
 {
+    [Collection("TestsUsingDriverExceptionInjection")]
     public class MultithreadedAnalyzeCommandBaseTests
     {
         private const int FAILURE = CommandBase.FAILURE;
@@ -989,14 +990,19 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                 TargetFileSpecifiers = new string[] { GetThisTestAssemblyFilePath() },
             };
 
-            TestMultithreadedAnalyzeCommand.RaiseUnhandledExceptionInDriverCode = true;
+            try
+            {
+                TestMultithreadedAnalyzeCommand.RaiseUnhandledExceptionInDriverCode = true;
 
-            ExceptionTestHelper(
-                RuntimeConditions.ExceptionInEngine,
-                ExitReason.UnhandledExceptionInEngine,
-                analyzeOptions: options);
-
-            TestMultithreadedAnalyzeCommand.RaiseUnhandledExceptionInDriverCode = false;
+                ExceptionTestHelper(
+                    RuntimeConditions.ExceptionInEngine,
+                    ExitReason.UnhandledExceptionInEngine,
+                    analyzeOptions: options);
+            }
+            finally
+            {
+                TestMultithreadedAnalyzeCommand.RaiseUnhandledExceptionInDriverCode = false;
+            }
         }
 
         [Fact]

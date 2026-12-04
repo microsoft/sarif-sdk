@@ -272,6 +272,22 @@ namespace Microsoft.CodeAnalysis.Sarif
         }
 
         [Fact]
+        public void SerializersShareCachedContractResolverAcrossCallsAndOptions()
+        {
+            Newtonsoft.Json.JsonSerializer first = SarifJson.CreateSerializer(null);
+            Newtonsoft.Json.JsonSerializer second = SarifJson.CreateSerializer(new SarifJsonOptions
+            {
+                WriteIndented = true,
+                IgnoreNullValues = true,
+                EscapeHtml = true,
+                Error = args => { }
+            });
+
+            first.ContractResolver.Should().BeOfType<Readers.SarifContractResolver>();
+            second.ContractResolver.Should().BeSameAs(first.ContractResolver);
+        }
+
+        [Fact]
         public void SerializerNeutralTypesDoNotExposeNewtonsoftJson()
         {
             Type[] neutralTypes =

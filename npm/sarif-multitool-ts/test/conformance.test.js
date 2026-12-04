@@ -42,7 +42,7 @@ function dotnetAvailable() {
 function runDotnet(args, cwd, env) {
   const r = spawnSync(
     'dotnet',
-    ['run', '--project', MULTITOOL_PROJ, '-c', 'Release', '-f', 'net8.0', '--no-build', '--', ...args],
+    ['run', '--project', MULTITOOL_PROJ, '-c', 'Release', '-f', 'net10.0', '--no-build', '--', ...args],
     { encoding: 'utf8', cwd, env },
   );
   if (r.status !== 0) {
@@ -54,7 +54,7 @@ function runDotnet(args, cwd, env) {
 function buildDotnetOnce() {
   const r = spawnSync(
     'dotnet',
-    ['build', MULTITOOL_PROJ, '-c', 'Release', '-f', 'net8.0', '-v', 'quiet'],
+    ['build', MULTITOOL_PROJ, '-c', 'Release', '-f', 'net10.0', '-v', 'quiet'],
     { encoding: 'utf8' },
   );
   return r.status === 0;

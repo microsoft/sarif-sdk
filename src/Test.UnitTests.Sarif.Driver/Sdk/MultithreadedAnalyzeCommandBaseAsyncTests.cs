@@ -21,6 +21,7 @@ using Xunit;
 
 namespace Microsoft.CodeAnalysis.Sarif.Driver
 {
+    [Collection("TestsUsingDriverExceptionInjection")]
     public class MultithreadedAnalyzeCommandBaseAsyncTests
     {
         private const int FAILURE = CommandBase.FAILURE;
