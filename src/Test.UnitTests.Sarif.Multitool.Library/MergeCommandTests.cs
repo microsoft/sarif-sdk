@@ -52,6 +52,14 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
             RunTest("FileNameOnlyWithoutPath.sarif");
         }
 
+        [Fact]
+        [Trait(TestTraits.Bug, "https://github.com/microsoft/sarif-sdk/issues/3191")]
+        public void MergeCommand_WhenDistinctToolsHaveCollidingNameAndVersion_KeepsRunsSeparate()
+        {
+            // "Scan" + "12.0" and "Scan1" + "2.0" concatenate to the same string.
+            RunTest("DistinctToolsWithCollidingKeys.sarif");
+        }
+
         protected override string ConstructTestOutputFromInputResource(string inputResourceName, object parameter)
         {
             string InputFolderPath = Directory.GetCurrentDirectory();
@@ -100,6 +108,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
             }
 
             if (inputResourceName.EndsWith("DuplicatedResults.sarif", StringComparison.Ordinal) ||
+                inputResourceName.EndsWith("DistinctToolsWithCollidingKeys.sarif", StringComparison.Ordinal) ||
                 inputResourceName.EndsWith("FileNameOnlyWithoutPath.sarif", StringComparison.Ordinal))
             {
                 // We mock the file system to fake out the read operations.
