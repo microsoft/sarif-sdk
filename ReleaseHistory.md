@@ -13,6 +13,9 @@ Each release entry below is prefixed with one of:
 
 Entries are terse by design: one line per change, present-tense behavior, complete but only essential data. No issue/PR archaeology or narrative — that history lives in the engineering system.
 
+## **UNRELEASED**
+* BUG: `merge` keeps runs from distinct tools separate when their concatenated driver name and version fields match (e.g. `Scan` `12.0` and `Scan1` `2.0`).
+
 ## **v5.10.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.10.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.10.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.10.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.10.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.10.0)
 * BRK: `@microsoft/sarif` and `@microsoft/sarif-multitool-ts` require Node.js 22 or later.
 * BRK: `Sarif.Multitool` targets .NET 10 instead of .NET 8; .NET tool users must install the .NET 10 runtime.
