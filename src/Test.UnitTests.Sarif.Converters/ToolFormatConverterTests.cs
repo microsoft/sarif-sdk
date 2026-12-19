@@ -163,6 +163,35 @@ namespace Microsoft.CodeAnalysis.Sarif
         }
 
         [Fact]
+        public void ToolFormatConverter_ReportsLoaderExceptionsIfPluginAssemblyTypesCannotBeLoaded()
+        {
+            using (var tempDir = new TempDirectory())
+            {
+                const string ToolName = "TestTool";
+                const string LoaderMessage = "Could not load dependency Example.Dependency.";
+                string pluginAssemblyPath = GetCurrentAssemblyPath();
+                string inputFilePath = tempDir.Write("input.txt", string.Empty);
+                string outputFilePath = tempDir.Combine("output.txt");
+
+                AssemblyLoadFileDelegate assemblyLoadFileDelegate = path => new TestConverters.LoaderExceptionAssembly(LoaderMessage);
+                var converter = new ToolFormatConverter(assemblyLoadFileDelegate);
+
+                Action action = () => converter.ConvertToStandardFormat(
+                    ToolName,
+                    inputFilePath,
+                    outputFilePath,
+                    FilePersistenceOptions.None,
+                    OptionallyEmittedData.None,
+                    pluginAssemblyPath);
+
+                ArgumentException exception = action.Should().Throw<ArgumentException>().Which;
+                exception.Message.Should().Contain(pluginAssemblyPath);
+                exception.Message.Should().Contain(LoaderMessage);
+                exception.InnerException.Should().BeOfType<ReflectionTypeLoadException>();
+            }
+        }
+
+        [Fact]
         public void ToolFormatConverter_FailsIfConverterTypeIsNotPresentInPluginAssembly()
         {
             using (var tempDir = new TempDirectory())
@@ -423,6 +452,37 @@ namespace Microsoft.CodeAnalysis.Sarif
         [ExcludeFromCodeCoverage]
         public class IncorrectlyDerivedToolConverter
         {
+        }
+
+        internal sealed class LoaderExceptionAssembly : Assembly
+        {
+            private readonly string _message;
+
+            public LoaderExceptionAssembly(string message)
+            {
+                _message = message;
+            }
+
+            public override string FullName => "LoaderExceptionAssembly";
+
+            public override Type[] GetTypes()
+            {
+                throw new ReflectionTypeLoadException(
+                    Array.Empty<Type>(),
+                    new Exception[] { new FileNotFoundException(_message) });
+            }
+
+            public override AssemblyName GetName() => new AssemblyName("LoaderExceptionAssembly");
+
+            public override Type GetType(string name, bool throwOnError) => null;
+
+            public override Type[] GetExportedTypes() => Array.Empty<Type>();
+
+            public override bool IsDefined(Type attributeType, bool inherit) => false;
+
+            public override object[] GetCustomAttributes(bool inherit) => Array.Empty<object>();
+
+            public override object[] GetCustomAttributes(Type attributeType, bool inherit) => Array.Empty<object>();
         }
 
         [ExcludeFromCodeCoverage]
