@@ -40,10 +40,24 @@ namespace Microsoft.CodeAnalysis.Sarif.Converters
             }
 
             Assembly pluginAssembly = this.assemblyLoadFileDelegate(this.pluginAssemblyPath);
-            Type[] pluginTypes = pluginAssembly
-                .GetTypes()
-                .Where(t => IsConverterClassForToolFormat(t, toolFormat))
-                .ToArray();
+            Type[] pluginTypes;
+            try
+            {
+                pluginTypes = pluginAssembly
+                    .GetTypes()
+                    .Where(t => IsConverterClassForToolFormat(t, toolFormat))
+                    .ToArray();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                string message = string.Format(
+                    CultureInfo.CurrentCulture,
+                    ConverterResources.ErrorPluginTypeLoad,
+                    this.pluginAssemblyPath,
+                    GetLoaderExceptionMessage(ex));
+
+                throw new ArgumentException(message, nameof(this.pluginAssemblyPath), ex);
+            }
 
             // This can happen if types with the same name exist in more than one namespace.
             if (pluginTypes.Length > 1)
@@ -61,6 +75,19 @@ namespace Microsoft.CodeAnalysis.Sarif.Converters
             return pluginTypes.Length == 0
                 ? null
                 : (ToolFileConverterBase)Activator.CreateInstance(pluginTypes[0]);
+        }
+
+        private static string GetLoaderExceptionMessage(ReflectionTypeLoadException ex)
+        {
+            string[] loaderMessages = (ex.LoaderExceptions ?? Array.Empty<Exception>())
+                .Where(e => e != null)
+                .Select(e => e.Message)
+                .Distinct()
+                .ToArray();
+
+            return loaderMessages.Length > 0
+                ? string.Join(" ", loaderMessages)
+                : ex.Message;
         }
 
         private static bool IsConverterClassForToolFormat(Type type, string toolFormat)
