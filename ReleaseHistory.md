@@ -15,6 +15,7 @@ Entries are terse by design: one line per change, present-tense behavior, comple
 
 ## **UNRELEASED**
 * BUG: `merge` keeps runs from distinct tools separate when their concatenated driver name and version fields match (e.g. `Scan` `12.0` and `Scan1` `2.0`).
+* BUG: Converter plugin loading catches `ReflectionTypeLoadException` and reports its loader exceptions in the thrown `ArgumentException`, preserving the original exception as `InnerException`.
 
 ## **v5.10.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.10.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.10.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.10.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.10.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.10.0)
 * BRK: `@microsoft/sarif` and `@microsoft/sarif-multitool-ts` require Node.js 22 or later.
