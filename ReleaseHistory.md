@@ -14,7 +14,7 @@ Each release entry below is prefixed with one of:
 Entries are terse by design: one line per change, present-tense behavior, complete but only essential data. No issue/PR archaeology or narrative — that history lives in the engineering system.
 
 ## **UNRELEASED**
-* BUG: `SarifLogger` synthesizes an `Invocation` only when `run.Invocations` is null or empty.
+* BUG: `SarifLogger` creates an `Invocation` only when `run.Invocations` is null or empty and applies `invocationTokensToRedact` to every invocation.
 * BUG: `merge` keeps runs from distinct tools separate when their concatenated driver name and version fields match (e.g. `Scan` `12.0` and `Scan1` `2.0`).
 * BUG: Converter plugin loading catches `ReflectionTypeLoadException` and reports its loader exceptions in the thrown `ArgumentException`, preserving the original exception as `InnerException`.
 

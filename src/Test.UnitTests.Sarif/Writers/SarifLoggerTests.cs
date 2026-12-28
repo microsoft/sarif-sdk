@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -966,13 +967,19 @@ namespace Microsoft.CodeAnalysis.Sarif
         [Fact]
         public void SarifLogger_EnhancesRunWithInvocation()
         {
-            // Start off with a run that doesn't contain any Invocations.
-            var run = new Run();
+            SarifLog sarifLog = RunSarifLoggerOverRun(new Run());
+
+            sarifLog.Runs[0].Invocations.Should().ContainSingle();
+        }
+
+        [Fact]
+        public void SarifLogger_EnhancesRunWithEmptyInvocations()
+        {
+            var run = new Run { Invocations = Array.Empty<Invocation>() };
 
             SarifLog sarifLog = RunSarifLoggerOverRun(run);
 
-            // The logger should have added an Invocation.
-            sarifLog.Runs[0].Invocations?.Count.Should().Be(1);
+            sarifLog.Runs[0].Invocations.Should().ContainSingle();
         }
 
         [Fact]
@@ -993,7 +1000,7 @@ namespace Microsoft.CodeAnalysis.Sarif
             SarifLog sarifLog = RunSarifLoggerOverRun(run);
 
             var invocations = sarifLog.Runs[0].Invocations;
-            invocations?.Count.Should().Be(1);
+            invocations.Should().ContainSingle();
             invocations[0].CommandLine.Should().Be(commandLine);
         }
 
@@ -1017,12 +1024,51 @@ namespace Microsoft.CodeAnalysis.Sarif
             SarifLog sarifLog = RunSarifLoggerOverRun(run);
 
             var invocations = sarifLog.Runs[0].Invocations;
-            invocations?.Count.Should().Be(2);
+            invocations.Should().HaveCount(2);
             invocations[0].CommandLine.Should().Be(firstCommandLine);
             invocations[1].CommandLine.Should().Be(secondCommandLine);
         }
 
-        private static SarifLog RunSarifLoggerOverRun(Run run)
+        [Fact]
+        public void SarifLogger_RedactsAllCallerSuppliedInvocations()
+        {
+            const string token = "private-value";
+            const string marker = SarifConstants.RedactedMarker;
+            var run = new Run
+            {
+                Invocations = new List<Invocation>
+                {
+                    new Invocation
+                    {
+                        CommandLine = $"first {token}",
+                        Arguments = new[] { "first", token },
+                        WorkingDirectory = new ArtifactLocation { Uri = new Uri($"work/{token}", UriKind.Relative) }
+                    },
+                    new Invocation
+                    {
+                        CommandLine = $"second {token}",
+                        Machine = token,
+                        Account = token,
+                        EnvironmentVariables = new ReadOnlyDictionary<string, string>(
+                            new Dictionary<string, string> { ["PATH"] = $"bin/{token}" })
+                    }
+                }
+            };
+
+            SarifLog sarifLog = RunSarifLoggerOverRun(run, new[] { token });
+
+            IList<Invocation> invocations = sarifLog.Runs[0].Invocations;
+            invocations.Should().HaveCount(2);
+            invocations[0].CommandLine.Should().Be($"first {marker}");
+            invocations[0].Arguments.Should().Equal("first", marker);
+            invocations[0].WorkingDirectory.Uri.OriginalString.Should().Be($"work/{marker}");
+            invocations[1].CommandLine.Should().Be($"second {marker}");
+            invocations[1].Machine.Should().Be(marker);
+            invocations[1].Account.Should().Be(marker);
+            invocations[1].EnvironmentVariables["PATH"].Should().Be($"bin/{marker}");
+        }
+
+        private static SarifLog RunSarifLoggerOverRun(Run run, IEnumerable<string> invocationTokensToRedact = null)
         {
             var sb = new StringBuilder();
 
@@ -1030,6 +1076,7 @@ namespace Microsoft.CodeAnalysis.Sarif
             {
                 using (_ = new SarifLogger(textWriter,
                                            run: run,
+                                           invocationTokensToRedact: invocationTokensToRedact,
                                            levels: BaseLogger.ErrorWarning,
                                            kinds: BaseLogger.Fail))
                 {

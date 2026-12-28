@@ -252,43 +252,53 @@ namespace Microsoft.CodeAnalysis.Sarif.Writers
                 }
             }
 
-            // Synthesize an invocation to capture command-line, machine, and timing
-            // data only when the caller has not already provided one. Adding one
-            // unconditionally would duplicate a caller-supplied invocation in the run.
             if (_run.Invocations.Count == 0)
             {
-                var invocation = Invocation.Create(
-                    emitMachineEnvironment: dataToInsert.HasFlag(OptionallyEmittedData.EnvironmentVariables),
-                    emitTimestamps: !dataToRemove.HasFlag(OptionallyEmittedData.NondeterministicProperties),
-                    invocationPropertiesToLog);
-
-                // TODO we should actually redact across the complete log file context
-                // by a dedicated rewriting visitor or some other approach.
-
-                if (invocationTokensToRedact != null)
+                if (_run.Invocations.IsReadOnly)
                 {
-                    invocation.CommandLine = Redact(invocation.CommandLine, invocationTokensToRedact);
-                    invocation.Machine = Redact(invocation.Machine, invocationTokensToRedact);
-                    invocation.Account = Redact(invocation.Account, invocationTokensToRedact);
-
-                    if (invocation.WorkingDirectory != null)
-                    {
-                        invocation.WorkingDirectory.Uri = Redact(invocation.WorkingDirectory.Uri, invocationTokensToRedact);
-                    }
-
-                    if (invocation.EnvironmentVariables != null)
-                    {
-                        string[] keys = invocation.EnvironmentVariables.Keys.ToArray();
-
-                        foreach (string key in keys)
-                        {
-                            string value = invocation.EnvironmentVariables[key];
-                            invocation.EnvironmentVariables[key] = Redact(value, invocationTokensToRedact);
-                        }
-                    }
+                    _run.Invocations = new List<Invocation>();
                 }
 
-                _run.Invocations.Add(invocation);
+                _run.Invocations.Add(Invocation.Create(
+                    emitMachineEnvironment: dataToInsert.HasFlag(OptionallyEmittedData.EnvironmentVariables),
+                    emitTimestamps: !dataToRemove.HasFlag(OptionallyEmittedData.NondeterministicProperties),
+                    invocationPropertiesToLog));
+            }
+
+            string[] tokens = invocationTokensToRedact?.ToArray();
+            if (tokens == null || tokens.Length == 0)
+            {
+                return;
+            }
+
+            foreach (Invocation invocation in _run.Invocations)
+            {
+                invocation.CommandLine = Redact(invocation.CommandLine, tokens);
+                invocation.Machine = Redact(invocation.Machine, tokens);
+                invocation.Account = Redact(invocation.Account, tokens);
+
+                if (invocation.Arguments != null)
+                {
+                    invocation.Arguments = invocation.Arguments.Select(argument => Redact(argument, tokens)).ToList();
+                }
+
+                if (invocation.WorkingDirectory != null)
+                {
+                    invocation.WorkingDirectory.Uri = Redact(invocation.WorkingDirectory.Uri, tokens);
+                }
+
+                if (invocation.EnvironmentVariables != null)
+                {
+                    if (invocation.EnvironmentVariables.IsReadOnly)
+                    {
+                        invocation.EnvironmentVariables = new Dictionary<string, string>(invocation.EnvironmentVariables);
+                    }
+
+                    foreach (string key in invocation.EnvironmentVariables.Keys.ToArray())
+                    {
+                        invocation.EnvironmentVariables[key] = Redact(invocation.EnvironmentVariables[key], tokens);
+                    }
+                }
             }
         }
 
