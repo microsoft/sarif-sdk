@@ -252,38 +252,54 @@ namespace Microsoft.CodeAnalysis.Sarif.Writers
                 }
             }
 
-            var invocation = Invocation.Create(
-                emitMachineEnvironment: dataToInsert.HasFlag(OptionallyEmittedData.EnvironmentVariables),
-                emitTimestamps: !dataToRemove.HasFlag(OptionallyEmittedData.NondeterministicProperties),
-                invocationPropertiesToLog);
-
-            // TODO we should actually redact across the complete log file context
-            // by a dedicated rewriting visitor or some other approach.
-
-            if (invocationTokensToRedact != null)
+            if (_run.Invocations.Count == 0)
             {
-                invocation.CommandLine = Redact(invocation.CommandLine, invocationTokensToRedact);
-                invocation.Machine = Redact(invocation.Machine, invocationTokensToRedact);
-                invocation.Account = Redact(invocation.Account, invocationTokensToRedact);
+                if (_run.Invocations.IsReadOnly)
+                {
+                    _run.Invocations = new List<Invocation>();
+                }
+
+                _run.Invocations.Add(Invocation.Create(
+                    emitMachineEnvironment: dataToInsert.HasFlag(OptionallyEmittedData.EnvironmentVariables),
+                    emitTimestamps: !dataToRemove.HasFlag(OptionallyEmittedData.NondeterministicProperties),
+                    invocationPropertiesToLog));
+            }
+
+            string[] tokens = invocationTokensToRedact?.ToArray();
+            if (tokens == null || tokens.Length == 0)
+            {
+                return;
+            }
+
+            foreach (Invocation invocation in _run.Invocations)
+            {
+                invocation.CommandLine = Redact(invocation.CommandLine, tokens);
+                invocation.Machine = Redact(invocation.Machine, tokens);
+                invocation.Account = Redact(invocation.Account, tokens);
+
+                if (invocation.Arguments != null)
+                {
+                    invocation.Arguments = invocation.Arguments.Select(argument => Redact(argument, tokens)).ToList();
+                }
 
                 if (invocation.WorkingDirectory != null)
                 {
-                    invocation.WorkingDirectory.Uri = Redact(invocation.WorkingDirectory.Uri, invocationTokensToRedact);
+                    invocation.WorkingDirectory.Uri = Redact(invocation.WorkingDirectory.Uri, tokens);
                 }
 
                 if (invocation.EnvironmentVariables != null)
                 {
-                    string[] keys = invocation.EnvironmentVariables.Keys.ToArray();
-
-                    foreach (string key in keys)
+                    if (invocation.EnvironmentVariables.IsReadOnly)
                     {
-                        string value = invocation.EnvironmentVariables[key];
-                        invocation.EnvironmentVariables[key] = Redact(value, invocationTokensToRedact);
+                        invocation.EnvironmentVariables = new Dictionary<string, string>(invocation.EnvironmentVariables);
+                    }
+
+                    foreach (string key in invocation.EnvironmentVariables.Keys.ToArray())
+                    {
+                        invocation.EnvironmentVariables[key] = Redact(invocation.EnvironmentVariables[key], tokens);
                     }
                 }
             }
-
-            _run.Invocations.Add(invocation);
         }
 
         public IDictionary<ReportingDescriptor, ReportingDescriptorReference> RuleToReportingDescriptorReferenceMap { get; }
