@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -200,11 +201,20 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
 
         private static string CreateToolKey(Run run)
         {
-            return
-                (run.Tool.Driver.Name ?? "") +
-                (run.Tool.Driver.Version ?? "") +
-                (run.Tool.Driver.SemanticVersion ?? "") +
-                (run.Tool.Driver.DottedQuadFileVersion ?? "");
+            // Length-prefix each field so that distinct tools can't collide on the
+            // concatenated key (e.g. "Scan" + "12.0" and "Scan1" + "2.0").
+            var key = new StringBuilder();
+            AppendToolKeyPart(key, run.Tool.Driver.Name);
+            AppendToolKeyPart(key, run.Tool.Driver.Version);
+            AppendToolKeyPart(key, run.Tool.Driver.SemanticVersion);
+            AppendToolKeyPart(key, run.Tool.Driver.DottedQuadFileVersion);
+            return key.ToString();
+        }
+
+        private static void AppendToolKeyPart(StringBuilder key, string value)
+        {
+            value ??= string.Empty;
+            key.Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value);
         }
 
         private async Task<bool> LoadSarifLogs()

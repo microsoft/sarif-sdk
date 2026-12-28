@@ -268,6 +268,15 @@ namespace Microsoft.CodeAnalysis.Sarif.Converters {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The converter plugin assembly &quot;{0}&quot; contains types that could not be loaded: {1}.
+        /// </summary>
+        internal static string ErrorPluginTypeLoad {
+            get {
+                return ResourceManager.GetString("ErrorPluginTypeLoad", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Expected to find an element named {0}..
         /// </summary>
         internal static string ExpectedElementNamed {

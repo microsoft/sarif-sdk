@@ -65,7 +65,7 @@ if (-not $SkipBuild) {
     # --- .NET-backed @microsoft/sarif-multitool platform packages ---
     Write-Information "Building Sarif.Multitool for Windows, Linux, and MacOS..."
     foreach ($runtime in "win-x64", "linux-x64", "osx-x64") {
-        dotnet publish $sourceRoot\$project\$project.csproj -c $Configuration -f net8.0 -r $runtime --self-contained
+        dotnet publish $sourceRoot\$project\$project.csproj -c $Configuration -f net10.0 -r $runtime --self-contained
         if ($LASTEXITCODE -ne 0) {
             throw "dotnet publish failed for runtime '$runtime' (exit code $LASTEXITCODE). Aborting before any npm folder is populated."
         }
@@ -74,9 +74,9 @@ if (-not $SkipBuild) {
     Write-Information "Merging binaries [$projectBinDirectory] and NPM configuration [$npmSourceFolder]..."
     New-DirectorySafely $multitoolBuildFolder\
     Copy-Item -Force -Container -Recurse -Path $npmSourceFolder\* -Destination $multitoolBuildFolder\
-    Copy-Item -Force -Container -Recurse -Path $projectBinDirectory\Publish\net8.0\win-x64\* -Destination $multitoolBuildFolder\sarif-multitool-win32\
-    Copy-Item -Force -Container -Recurse -Path $projectBinDirectory\Publish\net8.0\linux-x64\* -Destination $multitoolBuildFolder\sarif-multitool-linux\
-    Copy-Item -Force -Container -Recurse -Path $projectBinDirectory\Publish\net8.0\osx-x64\* -Destination $multitoolBuildFolder\sarif-multitool-darwin\
+    Copy-Item -Force -Container -Recurse -Path $projectBinDirectory\Publish\net10.0\win-x64\* -Destination $multitoolBuildFolder\sarif-multitool-win32\
+    Copy-Item -Force -Container -Recurse -Path $projectBinDirectory\Publish\net10.0\linux-x64\* -Destination $multitoolBuildFolder\sarif-multitool-linux\
+    Copy-Item -Force -Container -Recurse -Path $projectBinDirectory\Publish\net10.0\osx-x64\* -Destination $multitoolBuildFolder\sarif-multitool-darwin\
 
     # A silently-empty platform folder ships an npm package with no executable.
     # Verify each one carries its multitool binary before the package is considered built.
@@ -168,8 +168,8 @@ if (-not $SkipBuild) {
 # After merging outputs, delete the other 250MB copies of the Multitool single file exes
 # (saving only the bld\Publish\npm copy).
 if (-not $NoPostClean) {
-    Remove-DirectorySafely $projectBinDirectory\net8.0
-    Remove-DirectorySafely $projectBinDirectory\Publish\net8.0
+    Remove-DirectorySafely $projectBinDirectory\net10.0
+    Remove-DirectorySafely $projectBinDirectory\Publish\net10.0
 }
 
 Write-Information "$ScriptName SUCCEEDED."

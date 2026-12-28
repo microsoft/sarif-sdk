@@ -10,26 +10,16 @@
 $Frameworks = @{}
 
 # .NET Framework versions for which we build.
-# net462 is this minimal support .NET framework. We allow linkage
-# to net461 for compatibility reasons.
-# and any upstream consumer of them.
-$Frameworks.NetFx = @("net461")
+$Frameworks.NetFx = @("net462", "net472")
 
 # Frameworks for which we build libraries.
 $Frameworks.Library = @("netstandard2.0") + $Frameworks.NetFx
 
-# net462 is the current minimum supported .NET
-# framework, so we use it for all client tools.
-# it is fine to support a down-level, unsupported
-# .NET framework for a library, because the client 
-# app can then control timing for updating to a more
-# current .NET framework. When we control the app
-# we will require the minimal supported version to 
-# ensure that the runtime we are executing on is secure.
-$Frameworks.ApplicationNetFx = @("net462")
+# net462 is the current minimum supported .NET framework for client tools.
+$Frameworks.ApplicationNetFx = @("net462", "net472")
 
 # Frameworks for which we build applications.
-$Frameworks.Application = @("net8.0") + $Frameworks.ApplicationNetFx
+$Frameworks.Application = @("net10.0") + $Frameworks.ApplicationNetFx
 
 $Frameworks.All = ($Frameworks.Library + $Frameworks.Application | Select -Unique)
 

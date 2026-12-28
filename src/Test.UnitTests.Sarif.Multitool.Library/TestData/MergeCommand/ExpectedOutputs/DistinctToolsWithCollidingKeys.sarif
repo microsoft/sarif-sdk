@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schemastore.azurewebsites.net/schemas/json/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Scan",
+          "version": "12.0"
+        }
+      },
+      "results": [
+        {
+          "message": {
+            "text": "Result from Scan"
+          }
+        }
+      ],
+      "columnKind": "utf16CodeUnits"
+    },
+    {
+      "tool": {
+        "driver": {
+          "name": "Scan1",
+          "version": "2.0"
+        }
+      },
+      "results": [
+        {
+          "message": {
+            "text": "Result from Scan1"
+          }
+        }
+      ],
+      "columnKind": "utf16CodeUnits"
+    }
+  ]
+}

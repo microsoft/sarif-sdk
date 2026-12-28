@@ -14,6 +14,7 @@ using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 
@@ -40,7 +41,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
         private long _filesMatchingGlobalFileDenyRegex;
         private long _filesExceedingSizeLimitCount;
         private Channel<uint> _resultsWritingChannel;
-        private Channel<uint> readyToScanChannel;
+        private Channel<uint> _readyToScanChannel;
         private ConcurrentDictionary<uint, TContext> _fileContexts;
 
         public static bool RaiseUnhandledExceptionInDriverCode { get; set; }
@@ -85,6 +86,44 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
 
         public virtual int Run(TOptions options, ref TContext globalContext)
         {
+            (int result, TContext usedContext) =
+                RunCoreAsync(options, globalContext, synchronous: true).GetAwaiter().GetResult();
+
+            globalContext = usedContext;
+            return result;
+        }
+
+        /// <summary>
+        /// Runs analysis without blocking the calling thread, returning the global context
+        /// alongside the exit code. An async method cannot accept the <c>ref</c> parameter that
+        /// <see cref="Run(TOptions, ref TContext)"/> uses to hand back a context it created, so
+        /// the context is returned instead. After timeout, treat the command, context, and output
+        /// as abandoned: cleanup waits for analysis to exit, which a noncooperative rule can prevent.
+        /// </summary>
+        public virtual async Task<(int ExitCode, TContext GlobalContext)> RunAsync(TOptions options, TContext globalContext)
+        {
+            return await RunCoreAsync(options, globalContext, synchronous: false).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The single analysis pipeline shared by the synchronous <see cref="Run(TOptions, ref TContext)"/>
+        /// and asynchronous <see cref="RunAsync(TOptions, TContext)"/> entrypoints. <paramref name="synchronous"/>
+        /// selects the synchronous or asynchronous member of each virtual pair the pipeline dispatches to, so
+        /// that a subclass overriding either member is honored by the corresponding entrypoint. The context that
+        /// analysis actually used is returned (and disposed after analysis exits) so the synchronous entrypoint can publish it
+        /// back through its <c>ref</c> parameter and the asynchronous entrypoint can hand it to its caller.
+        /// </summary>
+        private async Task<(int ExitCode, TContext GlobalContext)> RunCoreAsync(TOptions options, TContext globalContext, bool synchronous)
+        {
+            Task<int> analyzeTask = null;
+            CancellationTokenSource timeoutSource = null;
+            Task timeoutTask = null;
+            Task completionTask = null;
+            bool loggerFinalized = false;
+            bool timedOut = false;
+            Exception failure = null;
+            int result = FAILURE;
+
             try
             {
                 globalContext ??= new TContext();
@@ -95,77 +134,153 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                 // to utilize it in a separate thread.
                 TContext methodLocalContext = globalContext;
 
-                if (!string.IsNullOrEmpty(globalContext.EventsFilePath))
-                {
-                    Guid guid = EventSource.GetGuid(typeof(DriverEventSource));
+                InitializeEventsSession(globalContext);
 
-                    if (globalContext.EventsFilePath.Equals("console", StringComparison.OrdinalIgnoreCase))
+                timeoutSource = new CancellationTokenSource();
+                timeoutTask = Task.Delay(globalContext.TimeoutInMilliseconds, timeoutSource.Token);
+
+                // The analysis is dispatched to the thread pool so that the timeout below covers
+                // the synchronous configuration work that precedes the first await within it.
+                analyzeTask = Task.Run(() =>
+                {
+                    return AnalyzeAsync(methodLocalContext, synchronous, () =>
                     {
-                        globalContext.TraceEventSession = new TraceEventSession($"Sarif-Driver-{Guid.NewGuid()}");
-                        globalContext.TraceEventSession.BufferSizeMB = globalContext.EventsBufferSizeInMegabytes;
-                        TraceEventSession traceEventSession = globalContext.TraceEventSession;
-                        globalContext.TraceEventSession.Source.Dynamic.All += (e =>
+                        lock (globalContext)
                         {
-                            Console.WriteLine($"{e.TimeStamp:MM/dd/yyyy hh:mm:ss.ffff},{e.ThreadID}," +
-                            $"{e.ProcessorNumber},{e.EventName},{e.TimeStampRelativeMSec},{e.FormattedMessage}");
-
-                            if (e.EventName.Equals("SessionEnded"))
+                            timeoutSource.Cancel();
+                            if (!timeoutTask.IsCanceled && !timedOut)
                             {
-                                traceEventSession.Dispose();
+                                timedOut = true;
+                                Errors.LogAnalysisTimedOut(globalContext);
                             }
-                        });
-                        traceEventSession.EnableProvider(guid);
-                    }
-                    else
-                    {
-                        string etlFilePath =
-                        Path.GetExtension(globalContext.EventsFilePath).Equals(".csv", StringComparison.OrdinalIgnoreCase)
-                            ? $"{Path.GetFileNameWithoutExtension(globalContext.EventsFilePath)}.etl"
-                            : globalContext.EventsFilePath;
 
-                        globalContext.TraceEventSession = new TraceEventSession($"Sarif-Driver-{Guid.NewGuid()}", etlFilePath);
-                        globalContext.TraceEventSession.BufferSizeMB = globalContext.EventsBufferSizeInMegabytes;
-                        globalContext.TraceEventSession.EnableProvider(guid);
-                    }
-                }
-
-                Task<int> analyzeTask = Task.Run(() =>
-                {
-                    return Run(methodLocalContext);
+                            loggerFinalized = true;
+                        }
+                    });
                 }, globalContext.CancellationToken);
 
-                int msDelay = globalContext.TimeoutInMilliseconds;
-                int result = FAILURE;
-
-                if (Task.WhenAny(analyzeTask, Task.Delay(msDelay)).GetAwaiter().GetResult() == analyzeTask)
-                {
-                    result = analyzeTask.Result;
-                }
-                else
+                // CompleteAnalysis arbitrates the timeout against logger finalization.
+                if (await Task.WhenAny(analyzeTask, timeoutTask).ConfigureAwait(false) != analyzeTask)
                 {
                     lock (globalContext)
                     {
-                        Errors.LogAnalysisTimedOut(globalContext);
+                        if (!timeoutTask.IsCanceled && !loggerFinalized && !timedOut)
+                        {
+                            timedOut = true;
+                            Errors.LogAnalysisTimedOut(globalContext);
+                        }
                     }
                 }
 
-                DriverEventSource.Log.SessionEnded(result, globalContext.RuntimeErrors);
-                return result;
+                timeoutSource.Cancel();
             }
             catch (Exception ex)
             {
-                globalContext.RuntimeExceptions ??= new List<Exception>();
-                ProcessException(globalContext, ex);
+                failure = ex;
             }
             finally
             {
-                globalContext.Dispose();
+                // Keep resources owned by unfinished analysis without holding up the timeout return.
+                completionTask = timedOut ? Task.Run(CompleteRunAsync) : CompleteRunAsync();
+                if (timedOut)
+                {
+                    _ = completionTask.ContinueWith(
+                        task => Console.Error.WriteLine(task.Exception),
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                }
+            }
+
+            if (!timedOut)
+            {
+                await completionTask.ConfigureAwait(false);
             }
 
             return
-                globalContext.RichReturnCode == true
+                (globalContext.RichReturnCode == true
                     ? (int)globalContext.RuntimeErrors
-                    : FAILURE;
+                    : failure == null ? result : FAILURE,
+                 globalContext);
+
+            async Task CompleteRunAsync()
+            {
+                try
+                {
+                    if (analyzeTask != null)
+                    {
+                        try
+                        {
+                            int analysisResult = await analyzeTask.ConfigureAwait(false);
+                            if (!timedOut)
+                            {
+                                result = analysisResult;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            failure ??= ex;
+                        }
+                    }
+
+                    if (failure != null)
+                    {
+                        globalContext.RuntimeExceptions ??= new List<Exception>();
+                        ProcessException(globalContext, failure);
+                    }
+                    else if (analyzeTask != null)
+                    {
+                        DriverEventSource.Log.SessionEnded(result, globalContext.RuntimeErrors);
+                    }
+                }
+                finally
+                {
+                    try
+                    {
+                        globalContext?.Dispose();
+                    }
+                    finally
+                    {
+                        timeoutSource?.Dispose();
+                    }
+                }
+            }
+        }
+
+        private static void InitializeEventsSession(TContext globalContext)
+        {
+            if (string.IsNullOrEmpty(globalContext.EventsFilePath)) { return; }
+
+            Guid guid = EventSource.GetGuid(typeof(DriverEventSource));
+
+            if (globalContext.EventsFilePath.Equals("console", StringComparison.OrdinalIgnoreCase))
+            {
+                globalContext.TraceEventSession = new TraceEventSession($"Sarif-Driver-{Guid.NewGuid()}");
+                globalContext.TraceEventSession.BufferSizeMB = globalContext.EventsBufferSizeInMegabytes;
+                TraceEventSession traceEventSession = globalContext.TraceEventSession;
+                globalContext.TraceEventSession.Source.Dynamic.All += (e =>
+                {
+                    Console.WriteLine($"{e.TimeStamp:MM/dd/yyyy hh:mm:ss.ffff},{e.ThreadID}," +
+                    $"{e.ProcessorNumber},{e.EventName},{e.TimeStampRelativeMSec},{e.FormattedMessage}");
+
+                    if (e.EventName.Equals("SessionEnded"))
+                    {
+                        traceEventSession.Dispose();
+                    }
+                });
+                traceEventSession.EnableProvider(guid);
+            }
+            else
+            {
+                string etlFilePath =
+                Path.GetExtension(globalContext.EventsFilePath).Equals(".csv", StringComparison.OrdinalIgnoreCase)
+                    ? $"{Path.GetFileNameWithoutExtension(globalContext.EventsFilePath)}.etl"
+                    : globalContext.EventsFilePath;
+
+                globalContext.TraceEventSession = new TraceEventSession($"Sarif-Driver-{Guid.NewGuid()}", etlFilePath);
+                globalContext.TraceEventSession.BufferSizeMB = globalContext.EventsBufferSizeInMegabytes;
+                globalContext.TraceEventSession.EnableProvider(guid);
+            }
         }
 
         private void ProcessException(TContext globalContext, Exception ex)
@@ -217,13 +332,45 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
             });
         }
 
-        private int Run(TContext globalContext)
+        private async Task<int> AnalyzeAsync(TContext globalContext, bool synchronous, Action markLoggerFinalized)
         {
-            bool succeeded;
-            IDisposable disposableLogger;
-
             globalContext.FileSystem ??= FileSystem;
-            globalContext = ValidateContext(globalContext);
+
+            // Each virtual pair below is dispatched by the synchronous or asynchronous member so a
+            // subclass overriding either member is honored by the entrypoint that selected it.
+            globalContext = synchronous
+                ? ValidateContext(globalContext)
+                : await ValidateContextAsync(globalContext).ConfigureAwait(false);
+
+            ISet<Skimmer<TContext>> skimmers = InitializeRun(globalContext, out IDisposable disposableLogger);
+
+            // Run all multi-threaded analysis operations.
+            if (synchronous)
+            {
+                AnalyzeTargets(globalContext, skimmers);
+            }
+            else
+            {
+                await AnalyzeTargetsAsync(globalContext, skimmers).ConfigureAwait(false);
+            }
+
+            CompleteAnalysis(globalContext, disposableLogger, markLoggerFinalized);
+
+            // Even if there are fatal errors, if the log file is generated, we can upload it with the ToolExecutionNotifications.
+            if (synchronous)
+            {
+                PostLogFile(globalContext);
+            }
+            else
+            {
+                await PostLogFileAsync(globalContext).ConfigureAwait(false);
+            }
+
+            return FinalizeRun(globalContext);
+        }
+
+        private ISet<Skimmer<TContext>> InitializeRun(TContext globalContext, out IDisposable disposableLogger)
+        {
             disposableLogger = globalContext.Logger as IDisposable;
             InitializeOutputs(globalContext);
 
@@ -242,18 +389,24 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
             // 3. Log analysis initiation
             globalContext.Logger.AnalysisStarted();
 
-            // 4. Run all multi-threaded analysis operations.
-            AnalyzeTargets(globalContext, skimmers);
+            return skimmers;
+        }
 
-            // 5. For test purposes, raise an unhandled exception if indicated
+        private void CompleteAnalysis(TContext globalContext, IDisposable disposableLogger, Action markLoggerFinalized)
+        {
+            // For test purposes, raise an unhandled exception if indicated
             if (RaiseUnhandledExceptionInDriverCode)
             {
                 throw new InvalidOperationException(GetType().Name);
             }
 
-            // Analysis is complete. Generate our stopped event and also dispose
-            // of any disposable logs (which will flush and release locks on
-            // output files).
+            // Analysis is complete. Generate our stopped event and dispose
+            // any disposable logs after recording the final shutdown state.
+            lock (globalContext)
+            {
+                markLoggerFinalized();
+            }
+
             globalContext.Logger.AnalysisStopped(globalContext.RuntimeErrors);
             disposableLogger?.Dispose();
 
@@ -279,12 +432,12 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
             {
                 ProcessBaseline(globalContext);
             }
+        }
 
-            // Even if there are fatal errors, if the log file is generated, we can upload it with the ToolExecutionNotifications.
-            PostLogFile(globalContext);
-
+        private static int FinalizeRun(TContext globalContext)
+        {
             globalContext.Logger = null;
-            succeeded = (globalContext.RuntimeErrors & ~RuntimeConditions.Nonfatal) == RuntimeConditions.None;
+            bool succeeded = (globalContext.RuntimeErrors & ~RuntimeConditions.Nonfatal) == RuntimeConditions.None;
 
             return
                 globalContext.RichReturnCode
@@ -369,6 +522,34 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
 
         public virtual TContext ValidateContext(TContext globalContext)
         {
+            bool succeeded = ValidateContextCore(globalContext);
+            succeeded &= ValidatePostUriAsync(globalContext).GetAwaiter().GetResult();
+            succeeded &= ValidateInvocationPropertiesToLog(globalContext);
+
+            if (!succeeded)
+            {
+                ThrowExitApplicationException(ExitReason.InvalidCommandLineOption);
+            }
+
+            return globalContext;
+        }
+
+        public virtual async Task<TContext> ValidateContextAsync(TContext globalContext)
+        {
+            bool succeeded = ValidateContextCore(globalContext);
+            succeeded &= await ValidatePostUriAsync(globalContext).ConfigureAwait(false);
+            succeeded &= ValidateInvocationPropertiesToLog(globalContext);
+
+            if (!succeeded)
+            {
+                ThrowExitApplicationException(ExitReason.InvalidCommandLineOption);
+            }
+
+            return globalContext;
+        }
+
+        private static bool ValidateContextCore(TContext globalContext)
+        {
             bool succeeded = true;
 
             bool force = globalContext.OutputFileOptions.HasFlag(FilePersistenceOptions.ForceOverwrite);
@@ -388,51 +569,54 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                                        globalContext.PluginFilePaths,
                                        shouldExist: required ? true : (bool?)null);
 
+            return succeeded;
+        }
 
-            if (!string.IsNullOrEmpty(globalContext.PostUri))
+        private async Task<bool> ValidatePostUriAsync(TContext globalContext)
+        {
+            if (string.IsNullOrEmpty(globalContext.PostUri))
             {
-                try
-                {
-                    using HttpClientWrapper httpClient = GetHttpClientWrapper();
-                    string separator = globalContext.PostUri.Contains("?") ? "&" : "?";
-                    string uri = $"{globalContext.PostUri}{separator}healthcheck=true";
+                return true;
+            }
 
-                    var content = new StringContent(string.Empty);
-                    HttpResponseMessage httpResponseMessage = httpClient.PostAsync(uri, content).GetAwaiter().GetResult();
+            bool succeeded = true;
 
-                    // For health check with query parameter, we expect a 202 (Accepted) response.
-                    // We also maintain backwards compatibility with 422 (unprocessable payload) for servers
-                    // that don't support the healthcheck parameter but will accept valid SARIF files.
-                    if (httpResponseMessage.StatusCode != HttpStatusCode.Accepted &&
-                        httpResponseMessage.StatusCode != (HttpStatusCode)422)
-                    {
-                        Errors.LogErrorPostingLogFile(globalContext, globalContext.PostUri);
-                        globalContext.PostUri = null;
-                        succeeded = false;
-                    }
-                }
-                catch (Exception e)
+            try
+            {
+                using HttpClientWrapper httpClient = GetHttpClientWrapper();
+                string separator = globalContext.PostUri.Contains("?") ? "&" : "?";
+                string uri = $"{globalContext.PostUri}{separator}healthcheck=true";
+
+                using var content = new StringContent(string.Empty);
+                using HttpResponseMessage response = await httpClient.PostAsync(uri, content).ConfigureAwait(false);
+
+                // For health check with query parameter, we expect a 202 (Accepted) response.
+                // We also maintain backwards compatibility with 422 (unprocessable payload) for servers
+                // that don't support the healthcheck parameter but will accept valid SARIF files.
+                if (response.StatusCode != HttpStatusCode.Accepted &&
+                    response.StatusCode != (HttpStatusCode)422)
                 {
+                    string responseText = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    Console.Error.WriteLine(
+                        $"Post URI health check for '{globalContext.PostUri}' returned status code " +
+                        $"'{response.StatusCode}' and message: '{responseText}'.");
                     Errors.LogErrorPostingLogFile(globalContext, globalContext.PostUri);
                     globalContext.PostUri = null;
                     succeeded = false;
-                    globalContext.RuntimeExceptions ??= new List<Exception>();
-                    globalContext.RuntimeExceptions.Add(e);
-                }
-                finally
-                {
-                    // TBD add logging if POST URI is null.
                 }
             }
-
-            succeeded &= ValidateInvocationPropertiesToLog(globalContext);
-
-            if (!succeeded)
+            catch (Exception e)
             {
-                ThrowExitApplicationException(ExitReason.InvalidCommandLineOption);
+                Console.Error.WriteLine(
+                    $"Post URI health check for '{globalContext.PostUri}' failed: {e}.");
+                Errors.LogErrorPostingLogFile(globalContext, globalContext.PostUri);
+                globalContext.PostUri = null;
+                succeeded = false;
+                globalContext.RuntimeExceptions ??= new List<Exception>();
+                globalContext.RuntimeExceptions.Add(e);
             }
 
-            return globalContext;
+            return succeeded;
         }
 
         private static ISet<string> InitializeStringSet(IEnumerable<string> strings)
@@ -446,13 +630,20 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                                                  IEnumerable<Skimmer<TContext>> skimmers,
                                                  ISet<string> disabledSkimmers)
         {
+            MultithreadedAnalyzeTargetsAsync(globalContext, skimmers, disabledSkimmers).GetAwaiter().GetResult();
+        }
+
+        private async Task MultithreadedAnalyzeTargetsAsync(TContext globalContext,
+                                                            IEnumerable<Skimmer<TContext>> skimmers,
+                                                            ISet<string> disabledSkimmers)
+        {
             globalContext.CancellationToken.ThrowIfCancellationRequested();
             var channelOptions = new BoundedChannelOptions(globalContext.ChannelSize)
             {
                 SingleWriter = true,
                 SingleReader = false,
             };
-            readyToScanChannel = Channel.CreateBounded<uint>(channelOptions);
+            _readyToScanChannel = Channel.CreateBounded<uint>(channelOptions);
 
             channelOptions = new BoundedChannelOptions(globalContext.ChannelSize)
             {
@@ -488,12 +679,11 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
             //    a log file that is byte-for-byte identical to previous log.
             var logResults = Task.Run(() => LogResultsAsync(globalContext));
 
-            Task.WhenAll(scanWorkers)
-                .ContinueWith(_ => _resultsWritingChannel.Writer.Complete())
-                .Wait();
-
-            enumerateTargets.Wait();
-            logResults.Wait();
+            Task scanWorkersTask = Task.WhenAll(scanWorkers);
+            Task completeResultsChannel = scanWorkersTask.ContinueWith(
+                _ => _resultsWritingChannel.Writer.Complete());
+            await Task.WhenAll(enumerateTargets, scanWorkersTask, completeResultsChannel, logResults)
+                .ConfigureAwait(false);
 
             if (_filesMatchingGlobalFileDenyRegex > 0)
             {
@@ -597,6 +787,14 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
 
             if (results?.Count > 0)
             {
+                if (globalContext.DataToInsert.HasFlag(OptionallyEmittedData.Hashes) &&
+                    (artifact is ZipArchiveArtifact || artifact?.Uri?.IsAbsoluteUri == false))
+                {
+                    cachingLogger.FileRegionsCache ??=
+                        new FileRegionsCache(fileSystem: globalContext.FileSystem);
+                    cachingLogger.FileRegionsCache.CacheHashData(artifact.Uri, artifact);
+                }
+
                 foreach (KeyValuePair<ReportingDescriptor, IList<Tuple<Result, int?>>> kv in results)
                 {
                     globalContext.CancellationToken.ThrowIfCancellationRequested();
@@ -659,7 +857,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
             }
             finally
             {
-                readyToScanChannel.Writer.Complete();
+                _readyToScanChannel.Writer.Complete();
             }
 
             if (_filesExceedingSizeLimitCount > 0)
@@ -682,8 +880,6 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
             globalContext.CancellationToken.ThrowIfCancellationRequested();
 
             string filePath = artifact.Uri.GetFilePath();
-            string suffix = artifact.Uri.IsAbsoluteUri ? artifact.Uri.Query : string.Empty;
-            filePath = $"{filePath}{suffix}";
 
             if (globalContext.CompiledGlobalFileDenyRegex?.Match(filePath).Success == true)
             {
@@ -691,7 +887,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                 DriverEventSource.Log.ArtifactNotScanned(filePath, DriverEventNames.FilePathDenied, artifact.SizeInBytes.Value, globalContext.GlobalFilePathDenyRegex);
 
                 string reason = $"its file path matched the global file deny regex: {globalContext.GlobalFilePathDenyRegex}";
-                Notes.LogFileSkipped(globalContext, filePath, reason);
+                Notes.LogFileSkipped(globalContext, artifact, reason);
                 return false;
             }
 
@@ -752,9 +948,9 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                     lock (globalContext)
                     {
                         Errors.LogTargetParseError(context, region: null, message, ex);
+                        globalContext.RuntimeErrors |= context.RuntimeErrors;
                     }
 
-                    globalContext.RuntimeErrors |= context.RuntimeErrors;
                     return false;
                 }
 
@@ -796,7 +992,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                 DriverEventSource.Log.FirstArtifactQueued(fileContext.CurrentTarget.Uri.GetFilePath());
             }
 
-            await readyToScanChannel.Writer.WriteAsync(_fileContextsCount++);
+            await _readyToScanChannel.Writer.WriteAsync(_fileContextsCount++);
 
             return true;
         }
@@ -849,7 +1045,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
 
         private async Task ScanTargetsAsync(TContext globalContext, IEnumerable<Skimmer<TContext>> skimmers, ISet<string> disabledSkimmers)
         {
-            ChannelReader<uint> reader = readyToScanChannel.Reader;
+            ChannelReader<uint> reader = _readyToScanChannel.Reader;
             globalContext.CancellationToken.ThrowIfCancellationRequested();
 
             // Wait until there is work or the channel is closed.
@@ -858,7 +1054,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                 // Loop while there is work to do.
                 while (reader.TryRead(out uint item))
                 {
-                    TContext perFileContext = _fileContexts[item]; ;
+                    TContext perFileContext = _fileContexts[item];
                     perFileContext.CancellationToken.ThrowIfCancellationRequested();
                     string filePath = perFileContext.CurrentTarget.Uri.GetFilePath();
 
@@ -868,8 +1064,16 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                     DriverEventSource.Log.ReadArtifactStop(filePath, sizeInBytes);
 
                     DetermineApplicabilityAndAnalyze(perFileContext, skimmers, disabledSkimmers);
-                    globalContext.RuntimeErrors |= perFileContext.RuntimeErrors;
-                    if (perFileContext != null) { perFileContext.AnalysisComplete = true; }
+
+                    // Every scan worker merges into this flags enum, so the
+                    // read-modify-write must be serialized against its peers and against
+                    // the results consumer, which merges under the same lock.
+                    lock (globalContext)
+                    {
+                        globalContext.RuntimeErrors |= perFileContext.RuntimeErrors;
+                    }
+
+                    perFileContext.AnalysisComplete = true;
                     await _resultsWritingChannel.Writer.WriteAsync(item);
                 }
             }
@@ -1180,6 +1384,19 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
         protected virtual void AnalyzeTargets(TContext context,
                                               IEnumerable<Skimmer<TContext>> skimmers)
         {
+            ISet<string> disabledSkimmers = PrepareTargetAnalysis(context, skimmers);
+            MultithreadedAnalyzeTargets(context, skimmers, disabledSkimmers);
+        }
+
+        protected virtual async Task AnalyzeTargetsAsync(TContext context,
+                                                         IEnumerable<Skimmer<TContext>> skimmers)
+        {
+            ISet<string> disabledSkimmers = PrepareTargetAnalysis(context, skimmers);
+            await MultithreadedAnalyzeTargetsAsync(context, skimmers, disabledSkimmers).ConfigureAwait(false);
+        }
+
+        private ISet<string> PrepareTargetAnalysis(TContext context, IEnumerable<Skimmer<TContext>> skimmers)
+        {
             if (skimmers == null)
             {
                 Errors.LogNoRulesLoaded(context);
@@ -1196,7 +1413,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
 
             this.CheckIncompatibleRules(skimmers, context, disabledSkimmers);
 
-            MultithreadedAnalyzeTargets(context, skimmers, disabledSkimmers);
+            return disabledSkimmers;
         }
 
         public static ISet<string> BuildDisabledSkimmersSet(TContext context, IEnumerable<Skimmer<TContext>> skimmers)
@@ -1560,7 +1777,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
         internal static bool IsTargetWithinFileSizeLimit(long size, long maxFileSizeInKB)
         {
             if (size == 0) { return false; }
-            ;
+
             size = Math.Min(long.MaxValue - 1023, size);
             long fileSizeInKb = (size + 1023) / 1024;
             return fileSizeInKb <= maxFileSizeInKB;

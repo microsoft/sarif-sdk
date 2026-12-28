@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -16,6 +17,8 @@ using FluentAssertions;
 using Microsoft.CodeAnalysis.Sarif.Driver;
 using Microsoft.CodeAnalysis.Sarif.Writers;
 using Microsoft.CodeAnalysis.Test.Utilities.Sarif;
+
+using Moq;
 
 using Newtonsoft.Json;
 
@@ -376,6 +379,158 @@ namespace Microsoft.CodeAnalysis.Sarif
             hashes.Should().NotContainKey("sha-1");
             hashes["sha-256"].Should().Be("0953D7B3ADA7FED683680D2107EE517A9DBEC2D0AF7594A91F058D104B7A2AEB");
             hashes["git-blob-sha-1"].Should().Be(ExpectedGitBlobSha1);
+        }
+
+        [Fact]
+        public void SarifLogger_HashesFileResolvedThroughUriBaseId()
+        {
+            using var tempFile = new TempFile(".txt");
+            File.WriteAllText(tempFile.Name, "the intended file");
+
+            var relativeUri = new Uri(Path.GetFileName(tempFile.Name), UriKind.Relative);
+            var cache = new FileRegionsCache();
+            string unrelatedHash = cache.CacheHashData(
+                relativeUri,
+                new EnumeratedArtifact(FileSystem.Instance)
+                {
+                    Uri = relativeUri,
+                    Contents = "a different file",
+                }).Sha256;
+            var run = new Run
+            {
+                OriginalUriBaseIds = new Dictionary<string, ArtifactLocation>
+                {
+                    [TempFileBaseId] = new ArtifactLocation
+                    {
+                        Uri = new Uri(new Uri(Path.GetDirectoryName(tempFile.Name), UriKind.Absolute).AbsoluteUri)
+                    }
+                }
+            };
+
+            var location = new ArtifactLocation { Uri = relativeUri, UriBaseId = TempFileBaseId };
+            location.TryReconstructAbsoluteUri(run.OriginalUriBaseIds, out Uri resolvedUri).Should().BeTrue();
+            resolvedUri.LocalPath.Should().Be(tempFile.Name);
+
+            SarifLog log = LogResultWithArtifactHash(relativeUri, TempFileBaseId, run, cache);
+            Artifact artifact = log.Runs[0].Artifacts.Single();
+
+            artifact.Hashes["sha-256"].Should().Be(HashUtilities.ComputeSha256Hash(tempFile.Name));
+            artifact.Hashes["sha-256"].Should().NotBe(unrelatedHash);
+            artifact.Location.Uri.Should().Be(relativeUri);
+            artifact.Location.UriBaseId.Should().Be(TempFileBaseId);
+            log.Runs[0].Results.Single().Locations.Single().PhysicalLocation.ArtifactLocation.Index.Should().Be(0);
+        }
+
+        [Fact]
+        public void SarifLogger_DoesNotHashUnresolvedRelativeFile()
+        {
+            var relativeUri = new Uri($"{Guid.NewGuid():N}.txt", UriKind.Relative);
+            var cache = new FileRegionsCache();
+            cache.CacheHashData(
+                relativeUri,
+                new EnumeratedArtifact(FileSystem.Instance)
+                {
+                    Uri = relativeUri,
+                    Contents = "an unrelated file",
+                });
+
+            SarifLog log = LogResultWithArtifactHash(relativeUri, TempFileBaseId, new Run(), cache);
+
+            log.Runs[0].Artifacts.Single().Hashes.Should().BeNull();
+            log.Runs[0].Results.Single().Locations.Single().PhysicalLocation.ArtifactLocation.Index.Should().Be(0);
+        }
+
+        [Fact]
+        public void SarifLogger_DoesNotHashFileOutsideUriBaseId()
+        {
+            var relativeUri = new Uri($"../{Guid.NewGuid():N}.txt", UriKind.Relative);
+            var cache = new FileRegionsCache();
+            cache.CacheHashData(
+                relativeUri,
+                new EnumeratedArtifact(FileSystem.Instance)
+                {
+                    Uri = relativeUri,
+                    Contents = "a file outside the base",
+                });
+            var run = new Run
+            {
+                OriginalUriBaseIds = new Dictionary<string, ArtifactLocation>
+                {
+                    [TempFileBaseId] = new ArtifactLocation { Uri = new Uri(new Uri(Path.GetTempPath(), UriKind.Absolute).AbsoluteUri) }
+                }
+            };
+
+            SarifLog log = LogResultWithArtifactHash(relativeUri, TempFileBaseId, run, cache);
+
+            log.Runs[0].Artifacts.Single().Hashes.Should().BeNull();
+        }
+
+        [Fact]
+        public void SarifLogger_HashesBaseLessRelativeArtifactFromArtifactCache()
+        {
+            const string ScannedContent = "scanned content";
+            var relativeUri = new Uri("example.txt", UriKind.Relative);
+            var fileSystem = new Mock<IFileSystem>();
+            var cache = new FileRegionsCache(fileSystem: fileSystem.Object);
+            cache.CacheHashData(
+                relativeUri,
+                new EnumeratedArtifact(fileSystem.Object)
+                {
+                    Uri = relativeUri,
+                    Contents = ScannedContent,
+                });
+
+            SarifLog log = LogResultWithArtifactHash(relativeUri, uriBaseId: null, new Run(), cache);
+
+            Artifact artifact = log.Runs[0].Artifacts.Single();
+            artifact.Hashes["sha-256"].Should().Be(
+                HashUtilities.ComputeHashesForText(ScannedContent).Sha256);
+            fileSystem.Verify(fs => fs.FileOpenRead(It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public void SarifLogger_DoesNotUseNonArtifactCacheForBaseLessRelativeFile()
+        {
+            var relativeUri = new Uri("example.txt", UriKind.Relative);
+            var fileSystem = new Mock<IFileSystem>();
+            var cache = new FileRegionsCache(fileSystem: fileSystem.Object);
+            cache.GetHashData(relativeUri, "cached file text");
+
+            SarifLog log = LogResultWithArtifactHash(relativeUri, uriBaseId: null, new Run(), cache);
+
+            log.Runs[0].Artifacts.Single().Hashes.Should().BeNull();
+            fileSystem.Verify(fs => fs.FileOpenRead(It.IsAny<string>()), Times.Never);
+        }
+
+        private static SarifLog LogResultWithArtifactHash(Uri uri, string uriBaseId, Run run, FileRegionsCache cache)
+        {
+            const string ruleId = "RuleId";
+            var rule = new ReportingDescriptor { Id = ruleId };
+            var result = new Result
+            {
+                RuleId = ruleId,
+                Message = new Message { Text = "A test result." },
+                Locations = new[]
+                {
+                    new Location
+                    {
+                        PhysicalLocation = new PhysicalLocation
+                        {
+                            ArtifactLocation = new ArtifactLocation { Uri = uri, UriBaseId = uriBaseId }
+                        }
+                    }
+                }
+            };
+
+            var output = new StringBuilder();
+            using (var writer = new StringWriter(output))
+            using (var logger = new SarifLogger(writer, run: run, dataToInsert: OptionallyEmittedData.Hashes,
+                                                fileRegionsCache: cache, levels: BaseLogger.ErrorWarning, kinds: BaseLogger.Fail))
+            {
+                logger.Log(rule, result, null);
+            }
+
+            return JsonConvert.DeserializeObject<SarifLog>(output.ToString());
         }
 
         [Fact]
@@ -1228,6 +1383,106 @@ namespace Microsoft.CodeAnalysis.Sarif
 
             invocation.ToolConfigurationNotifications.Should().HaveCount(2);
             invocation.ToolConfigurationNotifications.Where(notification => notification.Locations != null).Should().HaveCount(1);
+        }
+
+        [Fact]
+        public void SarifLogger_LogsNotificationWhenArtifactPathContainsInvalidCharacters()
+        {
+            string invalidCharacter = Path.GetInvalidPathChars()[0].ToString();
+            var fileUri = new Uri($"file:///C:/scanner/invalid{Uri.EscapeDataString(invalidCharacter)}path.cs");
+            var fileSystem = new Mock<IFileSystem>();
+            fileSystem
+                .Setup(fs => fs.FileOpenRead(It.IsAny<string>()))
+                .Throws(new ArgumentException("Invalid path."));
+
+            var fileRegionsCache = new FileRegionsCache(fileSystem: fileSystem.Object);
+            var output = new StringBuilder();
+            using (var writer = new StringWriter(output))
+            using (var sarifLogger = new SarifLogger(writer,
+                                                     dataToInsert: OptionallyEmittedData.Hashes,
+                                                     levels: BaseLogger.ErrorWarningNote,
+                                                     kinds: BaseLogger.Fail,
+                                                     fileRegionsCache: fileRegionsCache))
+            {
+                sarifLogger.LogToolNotification(new Notification
+                {
+                    Level = FailureLevel.Error,
+                    Message = new Message { Text = "Original scanner failure." },
+                    Locations = new[]
+                    {
+                        new Location
+                        {
+                            PhysicalLocation = new PhysicalLocation
+                            {
+                                ArtifactLocation = new ArtifactLocation { Uri = fileUri }
+                            }
+                        }
+                    }
+                }, associatedRule: null);
+            }
+
+            SarifLog sarifLog = JsonConvert.DeserializeObject<SarifLog>(output.ToString());
+            Invocation invocation = sarifLog.Runs[0].Invocations[0];
+            invocation.ToolExecutionNotifications.Single().Message.Text.Should().Be("Original scanner failure.");
+            invocation.ExecutionSuccessful.Should().BeFalse();
+            sarifLog.Runs[0].Artifacts.Single().Hashes.Should().BeNull();
+        }
+
+        [Fact]
+        public void SarifLogger_DeniedInMemoryArchiveEntry_EmitsEntryHash()
+        {
+            byte[] entryBytes = { 1, 2, 3, 4, 5 };
+
+            using var archiveStream = new MemoryStream();
+            using (var archive = new ZipArchive(archiveStream, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                ZipArchiveEntry entry = archive.CreateEntry("image.png");
+                using Stream entryStream = entry.Open();
+                entryStream.Write(entryBytes, 0, entryBytes.Length);
+            }
+
+            byte[] archiveBytes = archiveStream.ToArray();
+
+            HashData archiveHashes;
+            HashData entryHashes;
+
+            using (var hashStream = new MemoryStream(archiveBytes))
+            {
+                archiveHashes = HashUtilities.ComputeHashes(hashStream);
+            }
+
+            using (var hashStream = new MemoryStream(entryBytes))
+            {
+                entryHashes = HashUtilities.ComputeHashes(hashStream);
+            }
+
+            archiveHashes.Sha256.Should().NotBe(entryHashes.Sha256);
+
+            using var readStream = new MemoryStream(archiveBytes);
+            using var readArchive = new ZipArchive(readStream, ZipArchiveMode.Read);
+            var artifact = new ZipArchiveArtifact(
+                new Uri("file:///C:/in-memory.zip"),
+                readArchive,
+                readArchive.Entries.Single());
+
+            using var logger = new MemoryStreamSarifLogger(
+                dataToInsert: OptionallyEmittedData.Hashes,
+                levels: BaseLogger.ErrorWarningNote,
+                kinds: BaseLogger.Fail);
+
+            var context = new TestAnalysisContext
+            {
+                DataToInsert = OptionallyEmittedData.Hashes,
+                Logger = logger,
+            };
+
+            Notes.LogFileSkipped(context, artifact, "denied by test policy");
+
+            var sarifLog = logger.ToSarifLog();
+            Artifact sarifArtifact = sarifLog.Runs[0].Artifacts.Single();
+
+            sarifArtifact.Hashes["sha-256"].Should().Be(entryHashes.Sha256);
+            sarifArtifact.Hashes["sha-256"].Should().NotBe(archiveHashes.Sha256);
         }
 
         [Fact]

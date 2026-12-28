@@ -61,7 +61,7 @@ $ErrorActionPreference = "Stop"
 
 $sampleDir = $PSScriptRoot
 $repoRoot = (Resolve-Path (Join-Path $sampleDir "..\..\..\..")).Path
-$multitool = Join-Path $repoRoot "bld/bin/AnyCPU_$Configuration/Sarif.Multitool/net8.0/Sarif.Multitool.dll"
+$multitool = Join-Path $repoRoot "bld/bin/AnyCPU_$Configuration/Sarif.Multitool/net10.0/Sarif.Multitool.dll"
 if (-not (Test-Path $multitool)) {
     throw "Sarif.Multitool.dll not found at '$multitool'. Build the SDK in $Configuration first (e.g. dotnet build src\Sarif.Multitool\Sarif.Multitool.csproj -c $Configuration)."
 }

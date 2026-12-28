@@ -14,7 +14,41 @@ Each release entry below is prefixed with one of:
 Entries are terse by design: one line per change, present-tense behavior, complete but only essential data. No issue/PR archaeology or narrative — that history lives in the engineering system.
 
 ## **UNRELEASED**
-* BUG: `SarifLogger` synthesizes an `Invocation` only when the caller-supplied `run.Invocations` is null or empty, instead of always appending one and duplicating an invocation the caller already provided.
+* BUG: `SarifLogger` synthesizes an `Invocation` only when `run.Invocations` is null or empty.
+* BUG: `merge` keeps runs from distinct tools separate when their concatenated driver name and version fields match (e.g. `Scan` `12.0` and `Scan1` `2.0`).
+* BUG: Converter plugin loading catches `ReflectionTypeLoadException` and reports its loader exceptions in the thrown `ArgumentException`, preserving the original exception as `InnerException`.
+
+## **v5.10.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.10.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.10.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.10.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.10.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.10.0)
+* BRK: `@microsoft/sarif` and `@microsoft/sarif-multitool-ts` require Node.js 22 or later.
+* BRK: `Sarif.Multitool` targets .NET 10 instead of .NET 8; .NET tool users must install the .NET 10 runtime.
+* BRK: `Sarif.Driver`, `Sarif.Multitool.Library`, `Sarif.WorkItems`, and `Microsoft.WorkItems` replace their `net461` assets with `net462`; consumers of those assets must target .NET Framework 4.6.2 or later.
+* BUG: `SarifJson.Deserialize` accepts leading JSON comments without treating the document root as additional content.
+* NEW: `Sarif.Sdk`, `Sarif.Converters`, `Sarif.Driver`, `Sarif.Multitool.Library`, `Sarif.WorkItems`, `Microsoft.WorkItems`, and `Sarif.Multitool` add `net472` targets.
+* PRF: `SarifJson` reuses one cached contract resolver instead of rebuilding SARIF type contracts on every `Serialize`/`Deserialize` call.
+
+## **v5.9.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.9.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.9.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.9.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.9.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.9.0)
+* NEW: `SarifJson` and `ResultLogWriter` expose SARIF serialization, errors, prerelease conversion, and streaming without requiring callers to reference Newtonsoft.Json types.
+* BUG: `GHAzDO1016.ProvideRequiredLocationProperties` and `GH1016.ProvideRequiredLocationProperties` report locations missing `physicalLocation` during validation.
+* BUG: `GHAzDO1017.ProvideRequiredPhysicalLocationProperties` enforces required `artifactLocation` and `region` properties and region consistency checks.
+* BUG: `ValidateCommand` loads the built-in SARIF schema when called through a derived command.
+* DEP: `@microsoft/sarif-multitool-ts` uses `fast-uri` 3.1.9.
+
+## **v5.8.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.8.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.8.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.8.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.8.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.8.0)
+* NEW: `GHAzDO1021.ProvideValidVersionControlProvenance` rejects a blank primary branch or revision and the 40-character all-zero Git revision sentinel.
+* BUG: `MultithreadedAnalyzeCommandBase.Run` and `RunAsync` return on timeout without disposing resources still used by unfinished analysis.
+* BUG: `HashUtilities.ComputeHashes` omits hashes for unsupported file paths so scan-exception notifications can be logged.
+* BUG: `SarifLogger` emits hashes supplied by base-less in-memory scan targets without reading a same-named file from the working directory.
+* BUG: `SarifLogger` resolves `uriBaseId` before hashing result artifacts and omits hashes when their relative locations cannot be resolved.
+* BUG: `analyze --post-uri` reports the endpoint health-check status and response body or exception when validation fails.
+
+## **v5.7.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.7.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.7.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.7.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.7.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.7.0)
+* BUG: Recursive archive analysis hashes result-producing and denied entries from their extracted content and preserves archive-entry URIs in SARIF output.
+* BUG: `emit-finalize --no-cwe-enrichment` now resolves `name` from the embedded MITRE taxonomy unconditionally, so a CWE-as-rule-id descriptor stays spec-valid and GHAzDO-publishable even with the flag set; the TypeScript port gained the equivalent floor.
+
+## **v5.6.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.6.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.6.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.6.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.6.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.6.0)
+* BUG: `ArtifactLocation.TryReconstructAbsoluteUri` returns false (leaving `resolvedUri` null) when a relative `uri`'s `../` segments escape the `originalUriBaseIds` base it resolves through, so enrichment no longer reads files outside a declared base.
+* BUG: `MultithreadedAnalyzeCommandBase` merges per-target `RuntimeErrors` into the global context under a lock, so concurrent scan workers no longer lose each other's flags.
+* NEW: `MultithreadedAnalyzeCommandBase.RunAsync` analyzes without blocking the caller, dispatching to new async virtuals that hold the work; `Run` keeps its signature and dispatches to their synchronous counterparts, so existing subclasses are unaffected.
 
 ## **v5.5.0** [Sdk](https://www.nuget.org/packages/Sarif.Sdk/v5.5.0) | [Driver](https://www.nuget.org/packages/Sarif.Driver/v5.5.0) | [Converters](https://www.nuget.org/packages/Sarif.Converters/v5.5.0) | [Multitool](https://www.nuget.org/packages/Sarif.Multitool/v5.5.0) | [Multitool Library](https://www.nuget.org/packages/Sarif.Multitool.Library/v5.5.0)
 * BUG: `@microsoft/sarif`'s `FileRegionsCache.constructMultilineContextSnippet` omits `contextRegion` when the region meets the 512-char cap or the window is not a proper superset of `region`, so long lines no longer emit SARIF that `SARIF1008.PhysicalLocationPropertiesMustBeConsistent` rejects.

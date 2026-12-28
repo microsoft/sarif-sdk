@@ -27,6 +27,7 @@ using Xunit.Abstractions;
 
 namespace Microsoft.CodeAnalysis.Sarif.Driver
 {
+    [Collection("TestsUsingDriverExceptionInjection")]
     public class MultithreadedAnalyzeCommandBaseTests
     {
         private const int FAILURE = CommandBase.FAILURE;
@@ -218,6 +219,129 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                     e => e is ArgumentException && e.Message.IndexOf("Illegal characters", StringComparison.OrdinalIgnoreCase) >= 0,
                     because: "IsOpcArtifact must sanitize illegal path characters before calling Path.GetExtension");
             }
+        }
+
+        [Fact]
+        public void MultithreadedAnalyzeCommandBase_RecursiveArchiveResultUsesEntryHash()
+        {
+            byte[] entryBytes = Encoding.UTF8.GetBytes("foo");
+            byte[] archiveBytes;
+
+            using (var archiveStream = new MemoryStream())
+            {
+                using (var archive = new ZipArchive(archiveStream, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    ZipArchiveEntry entry = archive.CreateEntry("result.txt");
+                    using Stream entryStream = entry.Open();
+                    entryStream.Write(entryBytes, 0, entryBytes.Length);
+                }
+
+                archiveBytes = archiveStream.ToArray();
+            }
+
+            HashData archiveHashes;
+            HashData entryHashes;
+
+            using (var archiveStream = new MemoryStream(archiveBytes))
+            using (var entryStream = new MemoryStream(entryBytes))
+            {
+                archiveHashes = HashUtilities.ComputeHashes(archiveStream);
+                entryHashes = HashUtilities.ComputeHashes(entryStream);
+            }
+
+            archiveHashes.Sha256.Should().NotBe(entryHashes.Sha256);
+
+            using var logger = new MemoryStreamSarifLogger(
+                dataToInsert: OptionallyEmittedData.Hashes,
+                levels: BaseLogger.ErrorWarningNote,
+                kinds: BaseLogger.Fail);
+
+            var artifact = new EnumeratedArtifact(FileSystem.Instance)
+            {
+                Uri = new Uri("file:///C:/in-memory.zip"),
+                Bytes = archiveBytes,
+            };
+
+            var properties = new PropertiesDictionary();
+            properties.SetProperty(TestRule.Behaviors, TestRuleBehaviors.LogError);
+
+            var context = new TestAnalysisContext
+            {
+                Logger = logger,
+                Policy = properties,
+                Recurse = true,
+                TargetsProvider = new ArtifactProvider(new[] { artifact }),
+            };
+
+            var options = new TestAnalyzeOptions
+            {
+                DataToInsert = new[] { OptionallyEmittedData.Hashes },
+            };
+
+            int result = new TestMultithreadedAnalyzeCommand().Run(options, ref context);
+            context.ValidateCommandExecution(result);
+
+            var run = logger.ToSarifLog().Runs[0];
+            run.Results.Should().ContainSingle();
+
+            Artifact resultArtifact = run.Artifacts.Single(
+                candidate => candidate.Location.Uri.OriginalString.Contains("path=result.txt"));
+
+            resultArtifact.Hashes["sha-256"].Should().Be(entryHashes.Sha256);
+            resultArtifact.Hashes["sha-256"].Should().NotBe(archiveHashes.Sha256);
+            run.Invocations[0].ToolExecutionNotifications.Should().BeNullOrEmpty();
+        }
+
+        [Fact]
+        public void MultithreadedAnalyzeCommandBase_RelativeInMemoryResultUsesScannedContentHash()
+        {
+            const string ScannedContent = "scanned content";
+            const string UnrelatedContent = "unrelated file content";
+            const string RelativePath = "example.txt";
+
+            var fileSystem = new Mock<IFileSystem>();
+            fileSystem
+                .Setup(fs => fs.FileOpenRead(RelativePath))
+                .Returns(() => new MemoryStream(Encoding.UTF8.GetBytes(UnrelatedContent)));
+
+            using var logger = new MemoryStreamSarifLogger(
+                dataToInsert: OptionallyEmittedData.Hashes,
+                levels: BaseLogger.ErrorWarningNote,
+                kinds: BaseLogger.Fail);
+
+            var artifact = new EnumeratedArtifact(fileSystem.Object)
+            {
+                Uri = new Uri(RelativePath, UriKind.Relative),
+                Contents = ScannedContent,
+            };
+
+            var properties = new PropertiesDictionary();
+            properties.SetProperty(TestRule.Behaviors, TestRuleBehaviors.LogError);
+
+            var context = new TestAnalysisContext
+            {
+                Logger = logger,
+                Policy = properties,
+                TargetsProvider = new ArtifactProvider(new[] { artifact }),
+            };
+
+            var options = new TestAnalyzeOptions
+            {
+                DataToInsert = new[] { OptionallyEmittedData.Hashes },
+            };
+
+            int result = new TestMultithreadedAnalyzeCommand(fileSystem.Object).Run(options, ref context);
+            context.ValidateCommandExecution(result);
+
+            Run run = logger.ToSarifLog().Runs.Single();
+            Artifact resultArtifact = run.Artifacts.Single(
+                candidate => candidate.Location.Uri == artifact.Uri);
+
+            resultArtifact.Hashes["sha-256"].Should().Be(
+                HashUtilities.ComputeHashesForText(ScannedContent).Sha256);
+            resultArtifact.Hashes["sha-256"].Should().NotBe(
+                HashUtilities.ComputeHashesForText(UnrelatedContent).Sha256);
+            fileSystem.Verify(fs => fs.FileOpenRead(RelativePath), Times.Never);
         }
 
         [Fact]
@@ -797,6 +921,68 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
         }
 
         [Fact]
+        public void MultithreadedAnalyzeCommandBase_UnsupportedPathDuringScanExceptionLogging()
+        {
+            const string unsupportedPath = @"C:\source\unsupported:path.cs";
+            const string unsupportedPathMessage = "The given path's format is not supported.";
+            var uri = new Uri(unsupportedPath, UriKind.Absolute);
+            var fileSystem = new Mock<IFileSystem>();
+            fileSystem.Setup(fs => fs.FileOpenRead(It.IsAny<string>()))
+                .Throws(new NotSupportedException(unsupportedPathMessage));
+            fileSystem.Setup(fs => fs.FileExists(unsupportedPath)).Returns(true);
+            fileSystem.Setup(fs => fs.FileReadAllText(unsupportedPath))
+                .Throws(new NotSupportedException(unsupportedPathMessage));
+
+            var artifact = new EnumeratedArtifact(fileSystem.Object)
+            {
+                Uri = uri,
+                Stream = new MemoryStream(Encoding.UTF8.GetBytes("scan source")),
+            };
+            var logger = new MemoryStreamSarifLogger(dataToInsert: OptionallyEmittedData.Hashes)
+            {
+                FileRegionsCache = new FileRegionsCache(fileSystem: fileSystem.Object),
+            };
+            var policy = new PropertiesDictionary();
+            policy.SetProperty(TestRule.Behaviors, TestRuleBehaviors.RaiseExceptionInvokingAnalyze);
+            var context = new TestAnalysisContext
+            {
+                TargetsProvider = new ArtifactProvider(new[] { artifact }),
+                DataToInsert = OptionallyEmittedData.Hashes,
+                Logger = logger,
+                Policy = policy,
+            };
+            var options = new TestAnalyzeOptions
+            {
+                DataToInsert = new[] { OptionallyEmittedData.Hashes },
+            };
+            var command = new TestMultithreadedAnalyzeCommand(fileSystem.Object)
+            {
+                DefaultPluginAssemblies = new[] { typeof(TestRule).Assembly },
+            };
+
+            int result = command.Run(options, ref context);
+
+            result.Should().Be(FAILURE);
+            (context.RuntimeErrors & RuntimeConditions.ExceptionInSkimmerAnalyze)
+                .Should().Be(RuntimeConditions.ExceptionInSkimmerAnalyze);
+            fileSystem.Verify(fs => fs.FileOpenRead(unsupportedPath), Times.AtLeastOnce);
+            fileSystem.Verify(fs => fs.FileReadAllText(unsupportedPath), Times.Once);
+
+            SarifLog log = logger.ToSarifLog();
+            Run run = log.Runs.Single();
+            IList<Notification> notifications = run.Invocations.Single().ToolExecutionNotifications;
+            Notification notification = notifications.FirstOrDefault(
+                n => n.Message.Text.Contains(nameof(TargetInvocationException)));
+            notification.Should().NotBeNull();
+            notification.Exception.Should().NotBeNull();
+            run.Artifacts.Should().Contain(artifact =>
+                artifact.Location != null &&
+                artifact.Location.Uri != null &&
+                artifact.Location.Uri.LocalPath == unsupportedPath &&
+                artifact.Hashes == null);
+        }
+
+        [Fact]
         public void ExceptionRaisedInEngine()
         {
             var options = new TestAnalyzeOptions()
@@ -804,14 +990,19 @@ namespace Microsoft.CodeAnalysis.Sarif.Driver
                 TargetFileSpecifiers = new string[] { GetThisTestAssemblyFilePath() },
             };
 
-            TestMultithreadedAnalyzeCommand.RaiseUnhandledExceptionInDriverCode = true;
+            try
+            {
+                TestMultithreadedAnalyzeCommand.RaiseUnhandledExceptionInDriverCode = true;
 
-            ExceptionTestHelper(
-                RuntimeConditions.ExceptionInEngine,
-                ExitReason.UnhandledExceptionInEngine,
-                analyzeOptions: options);
-
-            TestMultithreadedAnalyzeCommand.RaiseUnhandledExceptionInDriverCode = false;
+                ExceptionTestHelper(
+                    RuntimeConditions.ExceptionInEngine,
+                    ExitReason.UnhandledExceptionInEngine,
+                    analyzeOptions: options);
+            }
+            finally
+            {
+                TestMultithreadedAnalyzeCommand.RaiseUnhandledExceptionInDriverCode = false;
+            }
         }
 
         [Fact]

@@ -267,6 +267,42 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool.Rules {
                 return ResourceManager.GetString("GHAzDO1020_ProvideAutomationDetailsIdFormat_Error_BadPrefix_Text", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The first &apos;run.versionControlProvenance&apos; entry identifies the source branch and commit that GHAzDO uses for downstream processing.
+        /// </summary>
+        internal static string GHAzDO1021_ProvideValidVersionControlProvenance_FullDescription_Text {
+            get {
+                return ResourceManager.GetString("GHAzDO1021_ProvideValidVersionControlProvenance_FullDescription_Text", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}: The first &apos;versionControlProvenance&apos; entry does not provide a non-blank &apos;branch&apos;.
+        /// </summary>
+        internal static string GHAzDO1021_ProvideValidVersionControlProvenance_Error_MissingBranch_Text {
+            get {
+                return ResourceManager.GetString("GHAzDO1021_ProvideValidVersionControlProvenance_Error_MissingBranch_Text", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}: The first &apos;versionControlProvenance&apos; entry does not provide a non-blank &apos;revisionId&apos;.
+        /// </summary>
+        internal static string GHAzDO1021_ProvideValidVersionControlProvenance_Error_MissingRevisionId_Text {
+            get {
+                return ResourceManager.GetString("GHAzDO1021_ProvideValidVersionControlProvenance_Error_MissingRevisionId_Text", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}: The first &apos;versionControlProvenance&apos; entry uses the 40-character all-zero Git revision sentinel.
+        /// </summary>
+        internal static string GHAzDO1021_ProvideValidVersionControlProvenance_Error_ZeroRevisionId_Text {
+            get {
+                return ResourceManager.GetString("GHAzDO1021_ProvideValidVersionControlProvenance_Error_ZeroRevisionId_Text", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Rule metadata should provide information that makes it easy to understand and fix the problem.
@@ -408,6 +444,24 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool.Rules {
             }
         }
         
+        /// <summary>
+        ///   Looks up a localized string similar to {0}: In this &apos;region&apos; object, the &apos;endColumn&apos; property &apos;{2}&apos; is less than the &apos;startColumn&apos; property &apos;{3}&apos;. The properties of a &apos;region&apos; object must be internally consistent for the {1} service..
+        /// </summary>
+        internal static string Base1017_ProvideRequiredPhysicalLocationProperties_Error_EndColumnMustNotPrecedeStartColumn_Text {
+            get {
+                return ResourceManager.GetString("Base1017_ProvideRequiredPhysicalLocationProperties_Error_EndColumnMustNotPrecedeStartColumn_Text", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}: In this &apos;region&apos; object, the &apos;endLine&apos; property &apos;{2}&apos; is less than the &apos;startLine&apos; property &apos;{3}&apos;. The properties of a &apos;region&apos; object must be internally consistent for the {1} service..
+        /// </summary>
+        internal static string Base1017_ProvideRequiredPhysicalLocationProperties_Error_EndLineMustNotPrecedeStartLine_Text {
+            get {
+                return ResourceManager.GetString("Base1017_ProvideRequiredPhysicalLocationProperties_Error_EndLineMustNotPrecedeStartLine_Text", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to {0}: This &apos;physicalLocation&apos; object does not provide an &apos;artifactLocation&apos; object. This property is required by the {1} service..
         /// </summary>
