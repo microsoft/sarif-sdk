@@ -53,6 +53,13 @@ test('tryReconstructAbsoluteUri rejects a reference that escapes its base', () =
   );
 });
 
+test('tryReconstructAbsoluteUri rejects a sibling directory that shares the base prefix', () => {
+  assert.equal(
+    tryReconstructAbsoluteUri({ uri: '../r-other/a.ts', uriBaseId: 'REPO' }, { REPO: { uri: 'file:///r' } }),
+    undefined,
+  );
+});
+
 test('tryReconstructAbsoluteUri rejects a reference that escapes an intermediate base', () => {
   assert.equal(
     tryReconstructAbsoluteUri(
