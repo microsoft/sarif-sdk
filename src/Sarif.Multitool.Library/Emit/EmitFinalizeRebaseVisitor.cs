@@ -31,6 +31,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
     /// </remarks>
     internal sealed class EmitFinalizeRebaseVisitor : SarifRewritingVisitor
     {
+        private static readonly char[] LeafTrimChars = Enumerable.Range(0, 0x21).Select(c => (char)c).ToArray();
         private const int MaxBaseChainDepth = 64;
 
         private readonly List<string> _errors = new List<string>();
@@ -122,7 +123,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
 
             foreach (ArtifactLocation al in bases?.Values ?? Enumerable.Empty<ArtifactLocation>())
             {
-                if (al?.Uri != null && EscapesBase(al.Uri)) { _leakUris.Add(al.Uri.OriginalString); }
+                if (al?.Uri != null && EscapesBase(al.Uri, trim: false)) { _leakUris.Add(al.Uri.OriginalString); }
             }
 
             Run rewritten = base.VisitRun(node);
@@ -590,12 +591,15 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
         }
 
         // A relative reference whose '..' segments climb above its base would point outside it.
-        // The query is kept because the .NET file reader appends it to the path.
-        private static bool EscapesBase(Uri uri)
+        // The query is kept because the .NET file reader appends it to the path. Uri trims spaces and
+        // controls around a reference it parses on its own; base definitions are joined onto their
+        // parent first, so they are not trimmed.
+        private static bool EscapesBase(Uri uri, bool trim = true)
         {
             if (uri.IsAbsoluteUri) { return false; }
 
             string text = uri.OriginalString ?? string.Empty;
+            if (trim) { text = text.Trim(LeafTrimChars); }
             int end = text.IndexOf('#');
             if (end >= 0) { text = text.Substring(0, end); }
 

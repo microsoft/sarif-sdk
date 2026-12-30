@@ -52,6 +52,11 @@ test('no-repo rejects a climb hidden by a tab that URL parsing drops', () => {
   assert.equal(rebaseRun(run, true).success, false);
 });
 
+test('no-repo rejects a climb hidden by a trailing space that URL parsing trims', () => {
+  const run = runWith({ ROOT: { uri: 'file:///scan/root/' } }, { uri: '.. ', uriBaseId: 'ROOT' });
+  assert.equal(rebaseRun(run, true).success, false);
+});
+
 test('repo mode rejects an unresolved based reference whose base id matches a minted id', () => {
   const run = runWith(
     { ROOT: { uri: 'file:///src/sarif-sdk/' }, SRCROOT: { uri: '../sibling/', uriBaseId: 'ROOT' } },

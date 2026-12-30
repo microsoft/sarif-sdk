@@ -112,7 +112,7 @@ function rebaseRunRepoless(run: Run): RebaseResult {
   // description / parent chain) so locations remain <BASE>-relative.
   if (run.originalUriBaseIds) {
     for (const entry of Object.values(run.originalUriBaseIds)) {
-      if (entry?.uri && escapesBase(entry.uri)) leakUris.push(entry.uri);
+      if (entry?.uri && escapesBase(entry.uri, false)) leakUris.push(entry.uri);
       if (entry?.uri && entry.uri.startsWith('file:')) {
         entry.uri = undefined;
       }
@@ -345,10 +345,12 @@ function isRootedLocalShape(uri: string): boolean {
 }
 
 // A relative reference whose '..' segments climb above its base would point outside it.
-function escapesBase(uri: string): boolean {
+// URL parsing trims leading and trailing spaces and C0 controls from a reference it parses on its
+// own; base definitions are joined onto their parent first, so they are not trimmed.
+function escapesBase(uri: string, trim = true): boolean {
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(uri)) return false;
   // URL parsing drops tabs and line breaks, so drop them before counting segments too.
-  const path = uri
+  const path = (trim ? uri.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '') : uri)
     .replace(/[\t\r\n]/g, '')
     .split(/[?#]/, 1)[0].replace(/%2e/gi, '.').replace(/%2f|%5c|\\/gi, '/');
   let depth = 0;

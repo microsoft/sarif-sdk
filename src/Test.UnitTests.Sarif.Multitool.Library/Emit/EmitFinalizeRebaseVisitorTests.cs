@@ -196,6 +196,12 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
         }
 
         [Fact]
+        public void Repoless_TrailingSpaceDotDotEscapingBase_FailsAsLeak()
+        {
+            AssertRepolessLeak(".. ");
+        }
+
+        [Fact]
         public void Repoless_EscapingRelativeBaseDefinition_FailsAsLeak()
         {
             var run = new Run
