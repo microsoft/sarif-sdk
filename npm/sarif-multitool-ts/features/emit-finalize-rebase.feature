@@ -23,9 +23,9 @@ Feature: emit-finalize rebases local paths to portable per-repository roots
     Then the failure message mentions "requires run.versionControlProvenance"
 
   Scenario: A SRCROOT-relative path that climbs above the root fails as a leak
-    When emit-results is invoked with a result at "../outside/app.ts" line 1
+    When emit-results is invoked with a result at "../sibling/app.ts" line 1
     And emit-finalize is invoked expecting failure
-    Then the failure message mentions "../outside/app.ts"
+    Then the failure message mentions "../sibling/app.ts"
 
   Scenario: A dot-dot segment that stays within the root rebases normally
     When emit-results is invoked with a result at "lib/../src/app.ts" line 1

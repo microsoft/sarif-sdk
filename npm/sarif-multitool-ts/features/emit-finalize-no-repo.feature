@@ -29,9 +29,15 @@ Feature: emit-finalize --no-repo finalizes a repo-less scan
 
   Scenario: A repo-less path that climbs above its base fails as a leak
     Given an open event log for tool "ai-scanner" with a source root, no VCP, and ai/origin "generated"
-    When emit-results is invoked with a conformant AI result at "../outside/app.ts" line 1 with ruleId "CWE-79/dom-xss"
+    When emit-results is invoked with a conformant AI result at "../sibling/app.ts" line 1 with ruleId "CWE-79/dom-xss"
     And emit-finalize is invoked with no-repo expecting failure
-    Then the failure message mentions "../outside/app.ts"
+    Then the failure message mentions "../sibling/app.ts"
+
+  Scenario: A repo-less encoded climb next to a malformed escape fails as a leak
+    Given an open event log for tool "ai-scanner" with a source root, no VCP, and ai/origin "generated"
+    When emit-results is invoked with a conformant AI result at "%zz/%2e%2e/%2e%2e/app.ts" line 1 with ruleId "CWE-79/dom-xss"
+    And emit-finalize is invoked with no-repo expecting failure
+    Then the failure message mentions "%2e%2e/%2e%2e/app.ts"
 
   Scenario: A repo-less dot-dot segment that stays within its base finalizes
     Given an open event log for tool "ai-scanner" with a source root, no VCP, and ai/origin "generated"

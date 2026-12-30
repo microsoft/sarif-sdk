@@ -109,9 +109,15 @@ namespace Microsoft.CodeAnalysis.Sarif
 
             // The file system, not the URI parser, decides which file is read, so compare the
             // normalized paths that readers use.
-            string basePath = Path.GetFullPath(baseUri.LocalPath);
-            return IsPathUnder(basePath, Path.GetFullPath(uri.LocalPath)) &&
-                   IsPathUnder(basePath, Path.GetFullPath(uri.GetFilePath()));
+            string basePath = GetFullPath(baseUri.LocalPath);
+            return IsPathUnder(basePath, GetFullPath(uri.LocalPath)) &&
+                   IsPathUnder(basePath, GetFullPath(uri.GetFilePath()));
+        }
+
+        // Off Windows, LocalPath renders DOS and UNC file URIs with '\', which is not a separator there.
+        private static string GetFullPath(string path)
+        {
+            return Path.GetFullPath(path.Replace('\\', '/'));
         }
 
         private static bool IsPathUnder(string basePath, string path)

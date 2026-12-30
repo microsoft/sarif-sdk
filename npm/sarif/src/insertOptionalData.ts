@@ -107,7 +107,7 @@ function isContainedIn(base: string, uri: URL): boolean {
   if (baseUrl.protocol === 'file:') {
     // Encoded separators survive URL normalization but become separators on disk.
     if (/%2f|%5c/i.test(uri.pathname)) return false;
-    if (baseUrl.host || /^\/[A-Za-z]:\//.test(baseUrl.pathname)) {
+    if (process.platform === 'win32' && (baseUrl.host || /^\/[A-Za-z]:\//.test(baseUrl.pathname))) {
       prefix = prefix.toLowerCase();
       href = href.toLowerCase();
     }

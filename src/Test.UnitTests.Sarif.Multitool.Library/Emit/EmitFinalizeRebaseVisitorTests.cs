@@ -174,7 +174,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
         [Fact]
         public void Repoless_DotDotEscapingBase_FailsAsLeak()
         {
-            AssertRepolessLeak("../outside/x.cs");
+            AssertRepolessLeak("../sibling/x.cs");
         }
 
         [Fact]

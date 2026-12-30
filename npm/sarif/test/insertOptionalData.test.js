@@ -48,7 +48,7 @@ test('tryReconstructAbsoluteUri returns undefined when a base is missing', () =>
 
 test('tryReconstructAbsoluteUri rejects a reference that escapes its base', () => {
   assert.equal(
-    tryReconstructAbsoluteUri({ uri: '../secret.txt', uriBaseId: 'REPO' }, { REPO: { uri: 'file:///r/' } }),
+    tryReconstructAbsoluteUri({ uri: '../other.txt', uriBaseId: 'REPO' }, { REPO: { uri: 'file:///r/' } }),
     undefined,
   );
 });
@@ -65,9 +65,9 @@ test('tryReconstructAbsoluteUri rejects a reference that escapes an intermediate
 
 test('tryReconstructAbsoluteUri rejects encoded dot segments and separators', () => {
   const bases = { REPO: { uri: 'file:///r/' } };
-  assert.equal(tryReconstructAbsoluteUri({ uri: '%2e%2e/secret.txt', uriBaseId: 'REPO' }, bases), undefined);
-  assert.equal(tryReconstructAbsoluteUri({ uri: '..%2fsecret.txt', uriBaseId: 'REPO' }, bases), undefined);
-  assert.equal(tryReconstructAbsoluteUri({ uri: '..%5csecret.txt', uriBaseId: 'REPO' }, bases), undefined);
+  assert.equal(tryReconstructAbsoluteUri({ uri: '%2e%2e/other.txt', uriBaseId: 'REPO' }, bases), undefined);
+  assert.equal(tryReconstructAbsoluteUri({ uri: '..%2fother.txt', uriBaseId: 'REPO' }, bases), undefined);
+  assert.equal(tryReconstructAbsoluteUri({ uri: '..%5cother.txt', uriBaseId: 'REPO' }, bases), undefined);
 });
 
 test('tryReconstructAbsoluteUri rejects a base with a query', () => {

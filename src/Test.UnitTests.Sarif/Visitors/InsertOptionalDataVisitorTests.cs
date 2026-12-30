@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft. All rights reserved.
+// Copyright (c) Microsoft. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System;
@@ -1146,7 +1146,7 @@ print(x)
             const string uriBaseId = "SRCROOT";
             var escapingLocation = new ArtifactLocation
             {
-                Uri = new Uri("../../secret.txt", UriKind.Relative),
+                Uri = new Uri("../../other.txt", UriKind.Relative),
                 UriBaseId = uriBaseId
             };
 

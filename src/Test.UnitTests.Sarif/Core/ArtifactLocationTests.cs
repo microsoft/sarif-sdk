@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft. All rights reserved.
+// Copyright (c) Microsoft. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System;
@@ -185,7 +185,7 @@ namespace Microsoft.CodeAnalysis.Test.UnitTests.Sarif.Core
         [Fact]
         public void TryReconstructAbsoluteUri_WhenRelativeUriEscapesBaseWithSingleDotDot_ReturnsFalse()
         {
-            AssertReconstructionFails(new Uri("../secret.txt", UriKind.Relative));
+            AssertReconstructionFails(new Uri("../other.txt", UriKind.Relative));
         }
 
         [Fact]
@@ -193,7 +193,7 @@ namespace Microsoft.CodeAnalysis.Test.UnitTests.Sarif.Core
         {
             var artifactLocation = new ArtifactLocation
             {
-                Uri = new Uri("../../../../secret.txt", UriKind.Relative),
+                Uri = new Uri("../../../../other.txt", UriKind.Relative),
                 UriBaseId = SourceRootBaseId
             };
 
@@ -295,25 +295,25 @@ namespace Microsoft.CodeAnalysis.Test.UnitTests.Sarif.Core
         [Fact]
         public void TryReconstructAbsoluteUri_WhenDotDotEscapesToSiblingWithSharedPrefix_ReturnsFalse()
         {
-            AssertReconstructionFails(new Uri("../sarif-sdk-other/secret.txt", UriKind.Relative));
+            AssertReconstructionFails(new Uri("../sarif-sdk-other/other.txt", UriKind.Relative));
         }
 
         [Fact]
         public void TryReconstructAbsoluteUri_WhenQueryHidesDotDotEscape_ReturnsFalse()
         {
-            AssertReconstructionFails(new Uri("a.txt?/../../../secret.txt", UriKind.Relative));
+            AssertReconstructionFails(new Uri("a.txt?/../../../other.txt", UriKind.Relative));
         }
 
         [Fact]
         public void TryReconstructAbsoluteUri_WhenEncodedBackslashEscapesBase_ReturnsFalse()
         {
-            AssertReconstructionFails(new Uri("..%5C..%5Csecret.txt", UriKind.Relative));
+            AssertReconstructionFails(new Uri("..%5C..%5Cother.txt", UriKind.Relative));
         }
 
         [Fact]
         public void TryReconstructAbsoluteUri_WhenEncodedSlashEscapesBase_ReturnsFalse()
         {
-            AssertReconstructionFails(new Uri("..%2F..%2Fsecret.txt", UriKind.Relative));
+            AssertReconstructionFails(new Uri("..%2F..%2Fother.txt", UriKind.Relative));
         }
 
         [Fact]

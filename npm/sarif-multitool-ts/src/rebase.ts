@@ -342,7 +342,8 @@ function isRootedLocalShape(uri: string): boolean {
 // A relative reference whose '..' segments climb above its base would point outside it.
 function escapesBase(uri: string): boolean {
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(uri)) return false;
-  let text = uri.split(/[?#]/, 1)[0];
+  // Decode dots and separators first so one malformed escape elsewhere cannot hide them.
+  let text = uri.split(/[?#]/, 1)[0].replace(/%2e/gi, '.').replace(/%2f|%5c/gi, '/');
   try {
     text = decodeURIComponent(text);
   } catch {
