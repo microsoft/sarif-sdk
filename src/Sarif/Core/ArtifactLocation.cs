@@ -105,12 +105,13 @@ namespace Microsoft.CodeAnalysis.Sarif
                 return false;
             }
 
-            if (!baseUri.IsFile) { return true; }
-
             // Uri already removes dot segments from the path, so any '..' left (e.g. in the query) would be
             // resolved by the file system, which may treat '\' differently from the comparison below.
+            // Readers open GetFilePath() for non-file URIs too, so check this first.
             string filePath = uri.GetFilePath();
             if (Array.IndexOf(filePath.Split('/', '\\'), "..") >= 0) { return false; }
+
+            if (!baseUri.IsFile) { return true; }
 
             // The file system, not the URI parser, decides which file is read, so compare the
             // normalized paths that readers use.

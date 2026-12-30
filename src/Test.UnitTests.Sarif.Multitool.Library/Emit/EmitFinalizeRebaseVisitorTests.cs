@@ -190,6 +190,45 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
         }
 
         [Fact]
+        public void Repoless_QueryDotDotEscapingBase_FailsAsLeak()
+        {
+            AssertRepolessLeak("a.cs?/../../../x.cs");
+        }
+
+        [Fact]
+        public void Repoless_EscapingRelativeBaseDefinition_FailsAsLeak()
+        {
+            var run = new Run
+            {
+                OriginalUriBaseIds = Bases(("ROOT", "file:///d:/scan/root/")),
+                Results = new[] { ResultAt("a.cs", "SRC") },
+            };
+            run.OriginalUriBaseIds["SRC"] = new ArtifactLocation { Uri = new Uri("../sibling/", UriKind.Relative), UriBaseId = "ROOT" };
+
+            EmitFinalizeRebaseVisitor visitor = VisitRepoless(run);
+
+            visitor.Success.Should().BeFalse();
+            visitor.Errors.Should().Contain(e => e.Contains("../sibling/"));
+        }
+
+        [Fact]
+        public void SingleRepo_UnresolvedBasedReferenceMatchingMintedId_FailsAsLeak()
+        {
+            var run = new Run
+            {
+                VersionControlProvenance = new[] { Vcd("https://github.com/microsoft/sarif-sdk", "ROOT") },
+                OriginalUriBaseIds = Bases(("ROOT", "file:///d:/src/sarif-sdk/")),
+                Results = new[] { ResultAt("a.cs", "SRCROOT") },
+            };
+            run.OriginalUriBaseIds["SRCROOT"] = new ArtifactLocation { Uri = new Uri("../sibling/", UriKind.Relative), UriBaseId = "ROOT" };
+
+            EmitFinalizeRebaseVisitor visitor = Visit(run);
+
+            visitor.Success.Should().BeFalse();
+            visitor.Errors.Should().Contain(e => e.Contains("'a.cs'"));
+        }
+
+        [Fact]
         public void Repoless_DotDotWithinBase_Succeeds()
         {
             var run = new Run

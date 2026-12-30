@@ -112,6 +112,7 @@ function rebaseRunRepoless(run: Run): RebaseResult {
   // description / parent chain) so locations remain <BASE>-relative.
   if (run.originalUriBaseIds) {
     for (const entry of Object.values(run.originalUriBaseIds)) {
+      if (entry?.uri && escapesBase(entry.uri)) leakUris.push(entry.uri);
       if (entry?.uri && entry.uri.startsWith('file:')) {
         entry.uri = undefined;
       }
@@ -280,8 +281,12 @@ function rewriteLocation(
 
   const abs = tryReconstructAbsoluteUri(al, inputBases);
   if (!abs) {
-    if (al.uriBaseId) referencedBaseIds.add(al.uriBaseId);
-    if (isRootedLocalShape(al.uri) || escapesBase(al.uri)) leakUris.push(al.uri);
+    if (al.uriBaseId) {
+      referencedBaseIds.add(al.uriBaseId);
+      leakUris.push(al.uri);
+    } else if (isRootedLocalShape(al.uri) || escapesBase(al.uri)) {
+      leakUris.push(al.uri);
+    }
     return;
   }
 
@@ -342,7 +347,10 @@ function isRootedLocalShape(uri: string): boolean {
 // A relative reference whose '..' segments climb above its base would point outside it.
 function escapesBase(uri: string): boolean {
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(uri)) return false;
-  const path = uri.split(/[?#]/, 1)[0].replace(/%2e/gi, '.').replace(/%2f|%5c|\\/gi, '/');
+  // URL parsing drops tabs and line breaks, so drop them before counting segments too.
+  const path = uri
+    .replace(/[\t\r\n]/g, '')
+    .split(/[?#]/, 1)[0].replace(/%2e/gi, '.').replace(/%2f|%5c|\\/gi, '/');
   let depth = 0;
   for (const segment of path.split('/')) {
     if (segment === '..') {
