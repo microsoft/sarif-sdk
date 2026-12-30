@@ -28,6 +28,9 @@ jobs:
     - name: Show dotnet info
       run: dotnet --info
 
+    - name: Test npm Multitool launchers
+      run: node --test scripts/tests/sarif-multitool-bin.test.js
+
     - name: Build and Test
       # NoFormat because there is a separate format check action below
       run: pwsh ./scripts/BuildAndTest.ps1 -NoFormat
