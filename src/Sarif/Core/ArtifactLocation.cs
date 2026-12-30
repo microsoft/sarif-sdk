@@ -107,11 +107,16 @@ namespace Microsoft.CodeAnalysis.Sarif
 
             if (!baseUri.IsFile) { return true; }
 
+            // Uri already removes dot segments from the path, so any '..' left (e.g. in the query) would be
+            // resolved by the file system, which may treat '\' differently from the comparison below.
+            string filePath = uri.GetFilePath();
+            if (Array.IndexOf(filePath.Split('/', '\\'), "..") >= 0) { return false; }
+
             // The file system, not the URI parser, decides which file is read, so compare the
             // normalized paths that readers use.
             string basePath = GetFullPath(baseUri.LocalPath).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
             return GetFullPath(uri.LocalPath).StartsWith(basePath, StringComparison.Ordinal) &&
-                   GetFullPath(uri.GetFilePath()).StartsWith(basePath, StringComparison.Ordinal);
+                   GetFullPath(filePath).StartsWith(basePath, StringComparison.Ordinal);
         }
 
         // Off Windows, LocalPath renders DOS and UNC file URIs with '\', which is not a separator there.

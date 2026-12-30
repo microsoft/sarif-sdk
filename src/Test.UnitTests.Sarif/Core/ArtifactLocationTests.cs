@@ -305,6 +305,18 @@ namespace Microsoft.CodeAnalysis.Test.UnitTests.Sarif.Core
         }
 
         [Fact]
+        public void TryReconstructAbsoluteUri_WhenEncodedBackslashPrecedesQueryDotSegments_ReturnsFalse()
+        {
+            var artifactLocation = new ArtifactLocation { Uri = new Uri("a%5Cb?/../../x", UriKind.Relative), UriBaseId = "ROOT" };
+            var originalUriBaseIds = new Dictionary<string, ArtifactLocation>
+            {
+                ["ROOT"] = new ArtifactLocation { Uri = new Uri("file:///r/", UriKind.Absolute) }
+            };
+
+            artifactLocation.TryReconstructAbsoluteUri(originalUriBaseIds, out _).Should().BeFalse();
+        }
+
+        [Fact]
         public void TryReconstructAbsoluteUri_WhenEncodedBackslashEscapesBase_ReturnsFalse()
         {
             AssertReconstructionFails(new Uri("..%5C..%5Cother.txt", UriKind.Relative));

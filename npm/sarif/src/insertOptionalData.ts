@@ -61,7 +61,9 @@ export function tryReconstructAbsoluteUri(
   while (!root) {
     if (!baseId || seen.has(baseId)) return undefined;
     seen.add(baseId);
-    const base = originalUriBaseIds?.[baseId];
+    const base = originalUriBaseIds && Object.prototype.hasOwnProperty.call(originalUriBaseIds, baseId)
+      ? originalUriBaseIds[baseId]
+      : undefined;
     if (!base?.uri) return undefined;
     if (tryParseAbsolute(base.uri)) {
       root = base.uri;
