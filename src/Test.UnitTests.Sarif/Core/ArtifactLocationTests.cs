@@ -241,7 +241,7 @@ namespace Microsoft.CodeAnalysis.Test.UnitTests.Sarif.Core
         }
 
         [Fact]
-        public void TryReconstructAbsoluteUri_WhenUriBaseIdsFormCycle_ReturnsFalse()
+        public async Task TryReconstructAbsoluteUri_WhenUriBaseIdsFormCycle_ReturnsFalse()
         {
             var artifactLocation = new ArtifactLocation
             {
@@ -258,8 +258,9 @@ namespace Microsoft.CodeAnalysis.Test.UnitTests.Sarif.Core
             Uri resolvedUri = null;
             var task = Task.Run(() => artifactLocation.TryReconstructAbsoluteUri(originalUriBaseIds, out resolvedUri));
 
-            task.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue("resolution must terminate");
-            task.Result.Should().BeFalse();
+            Task completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10)));
+            completed.Should().BeSameAs(task, "resolution must terminate");
+            (await task).Should().BeFalse();
             resolvedUri.Should().BeNull();
         }
 
