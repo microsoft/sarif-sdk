@@ -10,7 +10,8 @@ const { test } = require('node:test')
 const npmRoot = path.join(__dirname, '..', '..', 'npm')
 const packages = ['sarif-multitool', 'sarif-multitool-linux', 'sarif-multitool-darwin', 'sarif-multitool-win32']
 
-const stubSource = `process.stdout.write(JSON.stringify(process.argv.slice(2)))
+const stubSource = `if (process.env.SARIF_STUB_SIGNAL) process.kill(process.pid, 'SIGKILL')
+process.stdout.write(JSON.stringify(process.argv.slice(2)))
 process.exitCode = Number(process.env.SARIF_STUB_EXIT || 0)
 `
 
@@ -47,6 +48,17 @@ for (const packageName of packages) {
 		try {
 			const result = runLauncher(dir, [path.join(dir, 'stub.js')], { SARIF_STUB_EXIT: '3' })
 			assert.equal(result.status, 3, result.stderr)
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
+	// On Windows a killed child reports exit code 1, not a null status.
+	test(`${packageName} fails when the child is killed by a signal`, { skip: process.platform === 'win32' }, () => {
+		const dir = setUpLauncher(packageName, process.execPath)
+		try {
+			const result = runLauncher(dir, [path.join(dir, 'stub.js')], { SARIF_STUB_SIGNAL: '1' })
+			assert.equal(result.status, 1, result.stderr)
 		} finally {
 			fs.rmSync(dir, { recursive: true, force: true })
 		}
