@@ -1,7 +1,12 @@
 #!/usr/bin/env node
-const {status} = require('child_process').spawnSync(
+const { status, error } = require('child_process').spawnSync(
 	require('./'),
 	process.argv.slice(2),
-	{ shell: true, stdio: 'inherit' }
+	{ stdio: 'inherit' }
 )
-process.exit(status)
+if (error) {
+	console.error(error.message)
+	process.exitCode = 1
+} else {
+	process.exitCode = status === null ? 1 : status
+}
