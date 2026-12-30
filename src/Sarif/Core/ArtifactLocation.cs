@@ -109,31 +109,15 @@ namespace Microsoft.CodeAnalysis.Sarif
 
             // The file system, not the URI parser, decides which file is read, so compare the
             // normalized paths that readers use.
-            string basePath = GetFullPath(baseUri.LocalPath);
-            return IsPathUnder(basePath, GetFullPath(uri.LocalPath)) &&
-                   IsPathUnder(basePath, GetFullPath(uri.GetFilePath()));
+            string basePath = GetFullPath(baseUri.LocalPath).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            return GetFullPath(uri.LocalPath).StartsWith(basePath, StringComparison.Ordinal) &&
+                   GetFullPath(uri.GetFilePath()).StartsWith(basePath, StringComparison.Ordinal);
         }
 
         // Off Windows, LocalPath renders DOS and UNC file URIs with '\', which is not a separator there.
         private static string GetFullPath(string path)
         {
             return Path.GetFullPath(path.Replace('\\', '/'));
-        }
-
-        private static bool IsPathUnder(string basePath, string path)
-        {
-            StringComparison comparison = Path.DirectorySeparatorChar == '\\'
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal;
-
-            return EnsureTrailingSeparator(path).StartsWith(EnsureTrailingSeparator(basePath), comparison);
-        }
-
-        private static string EnsureTrailingSeparator(string path)
-        {
-            return path.EndsWith(Path.DirectorySeparatorChar.ToString()) || path.EndsWith(Path.AltDirectorySeparatorChar.ToString())
-                ? path
-                : path + Path.DirectorySeparatorChar;
         }
 
         public static ArtifactLocation CreateFromFilesDictionaryKey(string key, string parentKey = null)

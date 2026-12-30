@@ -52,7 +52,6 @@ export function tryReconstructAbsoluteUri(
   if (!loc?.uri) return undefined;
   const direct = tryParseAbsolute(loc.uri);
   if (direct) return direct.toString();
-  if (!originalUriBaseIds) return undefined;
 
   // Walk the uriBaseId chain up to the first absolute base.
   const relatives = [loc.uri];
@@ -62,8 +61,7 @@ export function tryReconstructAbsoluteUri(
   while (!root) {
     if (!baseId || seen.has(baseId)) return undefined;
     seen.add(baseId);
-    if (!Object.prototype.hasOwnProperty.call(originalUriBaseIds, baseId)) return undefined;
-    const base = originalUriBaseIds[baseId];
+    const base = originalUriBaseIds?.[baseId];
     if (!base?.uri) return undefined;
     if (tryParseAbsolute(base.uri)) {
       root = base.uri;
@@ -101,18 +99,9 @@ function withTrailingSlash(uri: string): string {
 function isContainedIn(base: string, uri: URL): boolean {
   const baseUrl = tryParseAbsolute(base);
   if (!baseUrl || baseUrl.search || baseUrl.hash) return false;
-  let prefix = baseUrl.href;
-  if (!prefix.endsWith('/')) prefix += '/';
-  let href = uri.href;
-  if (baseUrl.protocol === 'file:') {
-    // Encoded separators survive URL normalization but become separators on disk.
-    if (/%2f|%5c/i.test(uri.pathname)) return false;
-    if (process.platform === 'win32' && (baseUrl.host || /^\/[A-Za-z]:\//.test(baseUrl.pathname))) {
-      prefix = prefix.toLowerCase();
-      href = href.toLowerCase();
-    }
-  }
-  return href.startsWith(prefix);
+  // Encoded separators survive URL normalization but become separators on disk.
+  if (baseUrl.protocol === 'file:' && /%2f|%5c/i.test(uri.pathname)) return false;
+  return uri.href.startsWith(baseUrl.href);
 }
 
 /**

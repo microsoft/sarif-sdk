@@ -433,7 +433,8 @@ namespace Microsoft.CodeAnalysis.Sarif.Visitors
             {
                 // Uri is not stored at result level, but we have an index to go look in run.Artifacts
                 // we must pick the ArtifactLocation details from run.artifacts array
-                artifactLocation = artifactLocation.Resolve(_run);
+                Artifact artifactFromRun = _run.Artifacts[artifactLocation.Index];
+                artifactLocation = artifactFromRun.Location;
             }
 
             // If we can resolve a file location to a newly constructed
