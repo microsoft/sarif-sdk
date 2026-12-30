@@ -26,3 +26,15 @@ Feature: emit-finalize --no-repo finalizes a repo-less scan
     When emit-results is invoked with a result at "src/app.ts" line 1
     And emit-finalize is invoked with no-repo expecting failure
     Then the failure message mentions "--no-repo was specified, but run.versionControlProvenance"
+
+  Scenario: A repo-less path that climbs above its base fails as a leak
+    Given an open event log for tool "ai-scanner" with a source root, no VCP, and ai/origin "generated"
+    When emit-results is invoked with a conformant AI result at "../outside/app.ts" line 1 with ruleId "CWE-79/dom-xss"
+    And emit-finalize is invoked with no-repo expecting failure
+    Then the failure message mentions "../outside/app.ts"
+
+  Scenario: A repo-less dot-dot segment that stays within its base finalizes
+    Given an open event log for tool "ai-scanner" with a source root, no VCP, and ai/origin "generated"
+    When emit-results is invoked with a conformant AI result at "lib/../src/app.ts" line 1 with ruleId "CWE-79/dom-xss"
+    And emit-finalize is invoked with no-repo
+    Then the finalized SARIF contains no "file://" anywhere

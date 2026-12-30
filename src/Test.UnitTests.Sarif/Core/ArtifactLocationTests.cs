@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 using FluentAssertions;
 
@@ -237,6 +238,139 @@ namespace Microsoft.CodeAnalysis.Test.UnitTests.Sarif.Core
 
             wasResolved.Should().BeTrue();
             resolvedUri.Should().Be(new Uri("file://c:/code/sarif-sdk/README.md", UriKind.Absolute));
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenUriBaseIdsFormCycle_ReturnsFalse()
+        {
+            var artifactLocation = new ArtifactLocation
+            {
+                Uri = new Uri("a.txt", UriKind.Relative),
+                UriBaseId = "A"
+            };
+
+            var originalUriBaseIds = new Dictionary<string, ArtifactLocation>
+            {
+                ["A"] = new ArtifactLocation { Uri = new Uri("a/", UriKind.Relative), UriBaseId = "B" },
+                ["B"] = new ArtifactLocation { Uri = new Uri("b/", UriKind.Relative), UriBaseId = "A" },
+            };
+
+            Uri resolvedUri = null;
+            var task = Task.Run(() => artifactLocation.TryReconstructAbsoluteUri(originalUriBaseIds, out resolvedUri));
+
+            task.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue("resolution must terminate");
+            task.Result.Should().BeFalse();
+            resolvedUri.Should().BeNull();
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenDotDotEscapesIntermediateBase_ReturnsFalse()
+        {
+            var artifactLocation = new ArtifactLocation
+            {
+                Uri = new Uri("../README.md", UriKind.Relative),
+                UriBaseId = SourceRootBaseId
+            };
+
+            var originalUriBaseIds = new Dictionary<string, ArtifactLocation>
+            {
+                [ProjectRootBaseId] = new ArtifactLocation
+                {
+                    Uri = new Uri("file://c:/code/sarif-sdk/", UriKind.Absolute)
+                },
+
+                [SourceRootBaseId] = new ArtifactLocation
+                {
+                    Uri = new Uri("src/", UriKind.Relative),
+                    UriBaseId = ProjectRootBaseId
+                }
+            };
+
+            bool wasResolved = artifactLocation.TryReconstructAbsoluteUri(originalUriBaseIds, out Uri resolvedUri);
+
+            wasResolved.Should().BeFalse();
+            resolvedUri.Should().BeNull();
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenDotDotEscapesToSiblingWithSharedPrefix_ReturnsFalse()
+        {
+            AssertReconstructionFails(new Uri("../sarif-sdk-other/secret.txt", UriKind.Relative));
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenQueryHidesDotDotEscape_ReturnsFalse()
+        {
+            AssertReconstructionFails(new Uri("a.txt?/../../../secret.txt", UriKind.Relative));
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenEncodedBackslashEscapesBase_ReturnsFalse()
+        {
+            AssertReconstructionFails(new Uri("..%5C..%5Csecret.txt", UriKind.Relative));
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenEncodedSlashEscapesBase_ReturnsFalse()
+        {
+            AssertReconstructionFails(new Uri("..%2F..%2Fsecret.txt", UriKind.Relative));
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenBaseHasQuery_ReturnsFalse()
+        {
+            TryResolve("https://example.com/root/?x=1", "a.txt", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenBaseHasFragment_ReturnsFalse()
+        {
+            TryResolve("https://example.com/root/#x", "a.txt", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenBaseIsHttp_ResolvesWithinAndRejectsEscape()
+        {
+            TryResolve("https://example.com/repo/", "src/a.cs", out Uri resolvedUri).Should().BeTrue();
+            resolvedUri.Should().Be(new Uri("https://example.com/repo/src/a.cs"));
+
+            TryResolve("https://example.com/repo/", "../other/a.cs", out _).Should().BeFalse();
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenBaseIsDriveRoot_ResolvesWithinRoot()
+        {
+            TryResolve("file:///c:/", "code/a.cs", out Uri resolvedUri).Should().BeTrue();
+            resolvedUri.Should().Be(new Uri("file:///c:/code/a.cs"));
+
+            // Dot-dot segments cannot climb above a drive root.
+            TryResolve("file:///c:/", "../a.cs", out resolvedUri).Should().BeTrue();
+            resolvedUri.Should().Be(new Uri("file:///c:/a.cs"));
+        }
+
+        [Fact]
+        public void TryReconstructAbsoluteUri_WhenBaseIsUncShare_ResolvesWithinAndRejectsEscape()
+        {
+            TryResolve("file://server/share/", "code/a.cs", out Uri resolvedUri).Should().BeTrue();
+            resolvedUri.Should().Be(new Uri("file://server/share/code/a.cs"));
+
+            TryResolve("file://server/share/", "../other/a.cs", out _).Should().BeFalse();
+        }
+
+        private static bool TryResolve(string baseUri, string relativeUri, out Uri resolvedUri)
+        {
+            var artifactLocation = new ArtifactLocation
+            {
+                Uri = new Uri(relativeUri, UriKind.Relative),
+                UriBaseId = ProjectRootBaseId
+            };
+
+            var originalUriBaseIds = new Dictionary<string, ArtifactLocation>
+            {
+                [ProjectRootBaseId] = new ArtifactLocation { Uri = new Uri(baseUri, UriKind.Absolute) }
+            };
+
+            return artifactLocation.TryReconstructAbsoluteUri(originalUriBaseIds, out resolvedUri);
         }
 
         private static void AssertReconstructionFails(Uri escapingRelativeUri)

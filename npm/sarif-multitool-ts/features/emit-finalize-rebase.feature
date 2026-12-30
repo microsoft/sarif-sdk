@@ -21,3 +21,14 @@ Feature: emit-finalize rebases local paths to portable per-repository roots
     Given an open event log for tool "ai-scanner" with a source root but no VCP
     When emit-finalize is invoked expecting failure
     Then the failure message mentions "requires run.versionControlProvenance"
+
+  Scenario: A SRCROOT-relative path that climbs above the root fails as a leak
+    When emit-results is invoked with a result at "../outside/app.ts" line 1
+    And emit-finalize is invoked expecting failure
+    Then the failure message mentions "../outside/app.ts"
+
+  Scenario: A dot-dot segment that stays within the root rebases normally
+    When emit-results is invoked with a result at "lib/../src/app.ts" line 1
+    And emit-finalize is invoked
+    Then the finalized SARIF result 0 artifactLocation uri equals "src/app.ts"
+    And the finalized SARIF contains no "file://" anywhere

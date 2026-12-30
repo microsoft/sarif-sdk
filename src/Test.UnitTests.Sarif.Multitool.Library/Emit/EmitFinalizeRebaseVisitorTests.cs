@@ -172,6 +172,79 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
         }
 
         [Fact]
+        public void Repoless_DotDotEscapingBase_FailsAsLeak()
+        {
+            AssertRepolessLeak("../outside/x.cs");
+        }
+
+        [Fact]
+        public void Repoless_BackslashDotDotEscapingBase_FailsAsLeak()
+        {
+            AssertRepolessLeak(@"src\..\..\x.cs");
+        }
+
+        [Fact]
+        public void Repoless_EncodedDotDotEscapingBase_FailsAsLeak()
+        {
+            AssertRepolessLeak("%2e%2e/x.cs");
+        }
+
+        [Fact]
+        public void Repoless_DotDotWithinBase_Succeeds()
+        {
+            var run = new Run
+            {
+                OriginalUriBaseIds = Bases(("SRCROOT", "file:///d:/scan/root/")),
+                Results = new[] { ResultAt("a/../b.cs", "SRCROOT") },
+            };
+
+            VisitRepoless(run).Success.Should().BeTrue();
+        }
+
+        [Fact]
+        public void SingleRepo_DotDotEscapingBase_FailsAsLeak()
+        {
+            var run = new Run
+            {
+                VersionControlProvenance = new[] { Vcd("https://github.com/microsoft/sarif-sdk", "SRCROOT") },
+                OriginalUriBaseIds = Bases(("SRCROOT", "file:///d:/src/sarif-sdk/")),
+                Results = new[] { ResultAt("../other/x.cs", "SRCROOT") },
+            };
+
+            EmitFinalizeRebaseVisitor visitor = Visit(run);
+
+            visitor.Success.Should().BeFalse();
+            visitor.Errors.Should().Contain(e => e.Contains("../other/x.cs"));
+        }
+
+        [Fact]
+        public void SingleRepo_DotDotWithinBase_Succeeds()
+        {
+            var run = new Run
+            {
+                VersionControlProvenance = new[] { Vcd("https://github.com/microsoft/sarif-sdk", "SRCROOT") },
+                OriginalUriBaseIds = Bases(("SRCROOT", "file:///d:/src/sarif-sdk/")),
+                Results = new[] { ResultAt("a/../b.cs", "SRCROOT") },
+            };
+
+            Visit(run).Success.Should().BeTrue();
+        }
+
+        private static void AssertRepolessLeak(string uri)
+        {
+            var run = new Run
+            {
+                OriginalUriBaseIds = Bases(("SRCROOT", "file:///d:/scan/root/")),
+                Results = new[] { ResultAt(uri, "SRCROOT") },
+            };
+
+            EmitFinalizeRebaseVisitor visitor = VisitRepoless(run);
+
+            visitor.Success.Should().BeFalse();
+            visitor.Errors.Should().Contain(e => e.Contains(uri));
+        }
+
+        [Fact]
         public void SingleRepo_AbsoluteFileLocation_BecomesRelativeUnderSrcRoot()
         {
             var run = new Run

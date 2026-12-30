@@ -136,7 +136,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
             // A repo-less location must be expressed relative to a declared base. A rooted local
             // path (absolute file://, or a rooted relative shape) cannot be made portable without a
             // repository root, so it is a leak the final assertion rejects.
-            if (node.Uri != null && IsRootedLocalShape(node.Uri))
+            if (node.Uri != null && (IsRootedLocalShape(node.Uri) || EscapesBase(node.Uri)))
             {
                 _leakUris.Add(node.Uri.OriginalString);
             }
@@ -216,7 +216,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
                 // A relative reference we cannot resolve through a declared base. A bare relative URI
                 // ships as-is; a rooted local-path shape is a leak the final assertion will reject.
                 if (!string.IsNullOrEmpty(node.UriBaseId)) { _referencedBaseIds.Add(node.UriBaseId); }
-                if (IsRootedLocalShape(node.Uri)) { _leakUris.Add(node.Uri.OriginalString); }
+                if (IsRootedLocalShape(node.Uri) || EscapesBase(node.Uri)) { _leakUris.Add(node.Uri.OriginalString); }
                 return node;
             }
 
@@ -578,6 +578,31 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
             if (text[0] == '/' || text[0] == '\\') { return true; }
 
             return text.Length >= 2 && text[1] == ':' && char.IsLetter(text[0]);
+        }
+
+        // A relative reference whose '..' segments climb above its base would point outside it.
+        private static bool EscapesBase(Uri uri)
+        {
+            if (uri.IsAbsoluteUri) { return false; }
+
+            string text = uri.OriginalString ?? string.Empty;
+            int end = text.IndexOfAny(new[] { '?', '#' });
+            if (end >= 0) { text = text.Substring(0, end); }
+
+            int depth = 0;
+            foreach (string segment in Uri.UnescapeDataString(text).Replace('\\', '/').Split('/'))
+            {
+                if (segment == "..")
+                {
+                    if (--depth < 0) { return true; }
+                }
+                else if (segment.Length > 0 && segment != ".")
+                {
+                    depth++;
+                }
+            }
+
+            return false;
         }
 
         private static string UpperSnake(string value)

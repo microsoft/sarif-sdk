@@ -105,7 +105,7 @@ function rebaseRunRepoless(run: Run): RebaseResult {
   // root, so it is a leak the final assertion rejects.
   walkArtifactLocations(run, (al) => {
     if (al.uriBaseId) referencedBaseIds.add(al.uriBaseId);
-    if (al.uri && isRootedLocalShape(al.uri)) leakUris.push(al.uri);
+    if (al.uri && (isRootedLocalShape(al.uri) || escapesBase(al.uri))) leakUris.push(al.uri);
   });
 
   // Drop the transient local file:// root from each base, keeping the base symbol (and any
@@ -281,7 +281,7 @@ function rewriteLocation(
   const abs = tryReconstructAbsoluteUri(al, inputBases);
   if (!abs) {
     if (al.uriBaseId) referencedBaseIds.add(al.uriBaseId);
-    if (isRootedLocalShape(al.uri)) leakUris.push(al.uri);
+    if (isRootedLocalShape(al.uri) || escapesBase(al.uri)) leakUris.push(al.uri);
     return;
   }
 
@@ -337,6 +337,26 @@ function isRootedLocalShape(uri: string): boolean {
   if (uri.length === 0) return false;
   if (uri[0] === '/' || uri[0] === '\\') return true;
   return uri.length >= 2 && uri[1] === ':' && /[A-Za-z]/.test(uri[0]);
+}
+
+// A relative reference whose '..' segments climb above its base would point outside it.
+function escapesBase(uri: string): boolean {
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(uri)) return false;
+  let text = uri.split(/[?#]/, 1)[0];
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    /* keep the raw text */
+  }
+  let depth = 0;
+  for (const segment of text.replace(/\\/g, '/').split('/')) {
+    if (segment === '..') {
+      if (--depth < 0) return true;
+    } else if (segment && segment !== '.') {
+      depth++;
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
