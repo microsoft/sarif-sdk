@@ -173,6 +173,22 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
                             runFlags,
                             new FileRegionsCache(),
                             originalUriBaseIds: run.OriginalUriBaseIds);
+
+                        // Hash enrichment normalizes location URIs in place (src/../../x.cs becomes
+                        // x.cs), so check a copy of the run first; otherwise a reference that climbs
+                        // above its base could reach the rebase below looking like an in-base path.
+                        var preflight = new EmitFinalizeRebaseVisitor(options.NoRepo);
+                        preflight.VisitRun(run.DeepClone());
+                        if (!preflight.Success)
+                        {
+                            foreach (string preflightError in preflight.Errors)
+                            {
+                                Console.Error.WriteLine(preflightError);
+                            }
+
+                            return FAILURE;
+                        }
+
                         visitor.VisitRun(run);
                     }
                 }

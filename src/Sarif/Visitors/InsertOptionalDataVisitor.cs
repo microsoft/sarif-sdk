@@ -102,6 +102,10 @@ namespace Microsoft.CodeAnalysis.Sarif.Visitors
             if (insertRegionSnippets || populateRegionProperties || insertContextCodeSnippets)
             {
                 Uri resolvedUri = GetResolvedArtifactLocationUri(node.ArtifactLocation);
+                if (resolvedUri == null)
+                {
+                    goto Exit;
+                }
 
                 Region expandedRegion = FileRegionsCache.PopulateTextRegionProperties(node.Region, resolvedUri, populateSnippet: insertRegionSnippets, fileText: null, overwriteExistingData: overwriteExistingData);
 
@@ -241,7 +245,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Visitors
 
                     ArtifactContent contextRegionSnippet = physicalLocation.ContextRegion?.Snippet;
 
-                    if (contextRegionSnippet == null)
+                    if (contextRegionSnippet == null && resolvedUri != null)
                     {
                         Region expandedRegion =
                             FileRegionsCache.PopulateTextRegionProperties(physicalLocation.Region, resolvedUri, populateSnippet: false, fileText: null, overwriteExistingData: dataToInsert.HasFlag(OptionallyEmittedData.OverwriteExistingData));
@@ -419,16 +423,8 @@ namespace Microsoft.CodeAnalysis.Sarif.Visitors
 
         private string GetFilePath(ArtifactLocation node)
         {
-            Uri uri = node.Uri;
-            if (uri == null)
-            {
-                uri = node.Resolve(_run).Uri;
-            }
-            else
-            {
-                node.TryReconstructAbsoluteUri(_run.OriginalUriBaseIds, out uri);
-            }
-            return uri.IsAbsoluteUri && uri.IsFile ? uri.GetFilePath() : null;
+            Uri uri = GetResolvedArtifactLocationUri(node);
+            return uri != null && uri.IsAbsoluteUri && uri.IsFile ? uri.GetFilePath() : null;
         }
 
         private Uri GetResolvedArtifactLocationUri(ArtifactLocation artifactLocation)
@@ -442,10 +438,11 @@ namespace Microsoft.CodeAnalysis.Sarif.Visitors
             }
 
             // If we can resolve a file location to a newly constructed
-            // absolute URI, we will prefer that
+            // absolute URI, we will prefer that. A based location that
+            // cannot be resolved must not fall back to a CWD-relative read.
             if (!artifactLocation.TryReconstructAbsoluteUri(_run.OriginalUriBaseIds, out Uri resolvedUri))
             {
-                resolvedUri = artifactLocation.Uri;
+                resolvedUri = string.IsNullOrEmpty(artifactLocation.UriBaseId) ? artifactLocation.Uri : null;
             }
 
             return resolvedUri;

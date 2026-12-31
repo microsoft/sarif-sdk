@@ -42,38 +42,68 @@ export const PRIMARY_LOCATION_LINE_HASH = 'primaryLocationLineHash';
 /**
  * Resolves an artifactLocation's `uri` + `uriBaseId` against the run's
  * `originalUriBaseIds` to an absolute URI string, or undefined if it cannot
- * be made absolute. Mirrors ArtifactLocation.TryReconstructAbsoluteUri.
+ * be made absolute or a reference escapes its base. Mirrors
+ * ArtifactLocation.TryReconstructAbsoluteUri.
  */
 export function tryReconstructAbsoluteUri(
   loc: ArtifactLocation | undefined,
   originalUriBaseIds: Record<string, ArtifactLocation> | undefined,
 ): string | undefined {
   if (!loc?.uri) return undefined;
-  // Already absolute?
-  try {
-    const u = new URL(loc.uri);
-    if (u.protocol) return u.toString();
-  } catch {
-    /* relative */
-  }
-  // Walk the uriBaseId chain.
-  let baseId = loc.uriBaseId;
-  let composed = loc.uri;
+  const direct = tryParseAbsolute(loc.uri);
+  if (direct) return direct.toString();
+
+  // Walk the uriBaseId chain up to the first absolute base.
+  const relatives = [loc.uri];
   const seen = new Set<string>();
-  while (baseId && originalUriBaseIds && !seen.has(baseId)) {
+  let baseId = loc.uriBaseId;
+  let root: string | undefined;
+  while (!root) {
+    if (!baseId || seen.has(baseId)) return undefined;
     seen.add(baseId);
-    const base = originalUriBaseIds[baseId];
+    const base = originalUriBaseIds && Object.prototype.hasOwnProperty.call(originalUriBaseIds, baseId)
+      ? originalUriBaseIds[baseId]
+      : undefined;
     if (!base?.uri) return undefined;
-    composed = base.uri.replace(/\/?$/, '/') + composed;
-    try {
-      const u = new URL(composed);
-      if (u.protocol) return u.toString();
-    } catch {
-      /* still relative */
+    if (tryParseAbsolute(base.uri)) {
+      root = base.uri;
+    } else {
+      relatives.push(base.uri);
+      baseId = base.uriBaseId;
     }
-    baseId = base.uriBaseId;
   }
-  return undefined;
+
+  // Resolve top-down; each relative reference must stay at or beneath its parent base.
+  let parent = withTrailingSlash(root);
+  let resolved: URL | undefined;
+  for (let i = relatives.length - 1; i >= 0; i--) {
+    const child = parent + (i > 0 ? withTrailingSlash(relatives[i]) : relatives[i]);
+    resolved = tryParseAbsolute(child);
+    if (!resolved || !isContainedIn(parent, resolved)) return undefined;
+    parent = child;
+  }
+  return resolved?.toString();
+}
+
+function tryParseAbsolute(uri: string): URL | undefined {
+  try {
+    const u = new URL(uri);
+    return u.protocol ? u : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function withTrailingSlash(uri: string): string {
+  return uri.replace(/\/?$/, '/');
+}
+
+function isContainedIn(base: string, uri: URL): boolean {
+  const baseUrl = tryParseAbsolute(base);
+  if (!baseUrl || baseUrl.search || baseUrl.hash) return false;
+  // Encoded separators survive URL normalization but become separators on disk.
+  if (baseUrl.protocol === 'file:' && /%2f|%5c/i.test(uri.pathname)) return false;
+  return uri.href.startsWith(baseUrl.href);
 }
 
 /**

@@ -46,6 +46,64 @@ test('tryReconstructAbsoluteUri returns undefined when a base is missing', () =>
   assert.equal(tryReconstructAbsoluteUri({ uri: 'a.ts', uriBaseId: 'NOPE' }, {}), undefined);
 });
 
+test('tryReconstructAbsoluteUri rejects a reference that escapes its base', () => {
+  assert.equal(
+    tryReconstructAbsoluteUri({ uri: '../other.txt', uriBaseId: 'REPO' }, { REPO: { uri: 'file:///r/' } }),
+    undefined,
+  );
+});
+
+test('tryReconstructAbsoluteUri rejects a sibling directory that shares the base prefix', () => {
+  assert.equal(
+    tryReconstructAbsoluteUri({ uri: '../r-other/a.ts', uriBaseId: 'REPO' }, { REPO: { uri: 'file:///r' } }),
+    undefined,
+  );
+});
+
+test('tryReconstructAbsoluteUri rejects a reference that escapes an intermediate base', () => {
+  assert.equal(
+    tryReconstructAbsoluteUri(
+      { uri: '../a.ts', uriBaseId: 'SRC' },
+      { SRC: { uri: 'sub/', uriBaseId: 'REPO' }, REPO: { uri: 'file:///r/' } },
+    ),
+    undefined,
+  );
+});
+
+test('tryReconstructAbsoluteUri rejects encoded dot segments and separators', () => {
+  const bases = { REPO: { uri: 'file:///r/' } };
+  assert.equal(tryReconstructAbsoluteUri({ uri: '%2e%2e/other.txt', uriBaseId: 'REPO' }, bases), undefined);
+  assert.equal(tryReconstructAbsoluteUri({ uri: '..%2fother.txt', uriBaseId: 'REPO' }, bases), undefined);
+  assert.equal(tryReconstructAbsoluteUri({ uri: '..%5cother.txt', uriBaseId: 'REPO' }, bases), undefined);
+});
+
+test('tryReconstructAbsoluteUri rejects a base with a query', () => {
+  assert.equal(
+    tryReconstructAbsoluteUri({ uri: 'a.ts', uriBaseId: 'REPO' }, { REPO: { uri: 'https://e.com/r/?x=1' } }),
+    undefined,
+  );
+});
+
+test('tryReconstructAbsoluteUri terminates on a uriBaseId cycle', () => {
+  assert.equal(
+    tryReconstructAbsoluteUri(
+      { uri: 'a.ts', uriBaseId: 'A' },
+      { A: { uri: 'a/', uriBaseId: 'B' }, B: { uri: 'b/', uriBaseId: 'A' } },
+    ),
+    undefined,
+  );
+});
+
+test('tryReconstructAbsoluteUri keeps a dot-dot that stays within a chained base', () => {
+  assert.equal(
+    tryReconstructAbsoluteUri(
+      { uri: 'x/../a.ts', uriBaseId: 'SRC' },
+      { SRC: { uri: 'sub/', uriBaseId: 'REPO' }, REPO: { uri: 'file:///r/' } },
+    ),
+    'file:///r/sub/a.ts',
+  );
+});
+
 test('insertOptionalData populates snippet, hashes, and artifacts[]', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sarif-iod-'));
   try {

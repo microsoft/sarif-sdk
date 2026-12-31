@@ -31,6 +31,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
     /// </remarks>
     internal sealed class EmitFinalizeRebaseVisitor : SarifRewritingVisitor
     {
+        private static readonly char[] LeafTrimChars = Enumerable.Range(0, 0x21).Select(c => (char)c).ToArray();
         private const int MaxBaseChainDepth = 64;
 
         private readonly List<string> _errors = new List<string>();
@@ -120,6 +121,11 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
             IDictionary<string, ArtifactLocation> bases = node.OriginalUriBaseIds;
             node.OriginalUriBaseIds = null;
 
+            foreach (ArtifactLocation al in bases?.Values ?? Enumerable.Empty<ArtifactLocation>())
+            {
+                if (al?.Uri != null && EscapesBase(al.Uri, trim: false)) { _leakUris.Add(al.Uri.OriginalString); }
+            }
+
             Run rewritten = base.VisitRun(node);
 
             rewritten.OriginalUriBaseIds = ElideLocalBases(bases);
@@ -136,7 +142,7 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
             // A repo-less location must be expressed relative to a declared base. A rooted local
             // path (absolute file://, or a rooted relative shape) cannot be made portable without a
             // repository root, so it is a leak the final assertion rejects.
-            if (node.Uri != null && IsRootedLocalShape(node.Uri))
+            if (node.Uri != null && (IsRootedLocalShape(node.Uri) || EscapesBase(node.Uri)))
             {
                 _leakUris.Add(node.Uri.OriginalString);
             }
@@ -214,9 +220,13 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
             if (!node.TryReconstructAbsoluteUri(_inputBases, out Uri abs))
             {
                 // A relative reference we cannot resolve through a declared base. A bare relative URI
-                // ships as-is; a rooted local-path shape is a leak the final assertion will reject.
-                if (!string.IsNullOrEmpty(node.UriBaseId)) { _referencedBaseIds.Add(node.UriBaseId); }
-                if (IsRootedLocalShape(node.Uri)) { _leakUris.Add(node.Uri.OriginalString); }
+                // ships as-is; a based or rooted local-path shape is a leak the final assertion will reject.
+                if (!string.IsNullOrEmpty(node.UriBaseId))
+                {
+                    _referencedBaseIds.Add(node.UriBaseId);
+                    _leakUris.Add(node.Uri.OriginalString);
+                }
+                else if (IsRootedLocalShape(node.Uri) || EscapesBase(node.Uri)) { _leakUris.Add(node.Uri.OriginalString); }
                 return node;
             }
 
@@ -578,6 +588,35 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
             if (text[0] == '/' || text[0] == '\\') { return true; }
 
             return text.Length >= 2 && text[1] == ':' && char.IsLetter(text[0]);
+        }
+
+        // A relative reference whose '..' segments climb above its base would point outside it.
+        // The query is kept because the .NET file reader appends it to the path. Uri trims trailing
+        // spaces and controls; leading ones stay in the path because the leaf is appended to its
+        // parent before parsing. Base definitions get a trailing '/' first, so they are not trimmed.
+        private static bool EscapesBase(Uri uri, bool trim = true)
+        {
+            if (uri.IsAbsoluteUri) { return false; }
+
+            string text = uri.OriginalString ?? string.Empty;
+            if (trim) { text = text.TrimEnd(LeafTrimChars); }
+            int end = text.IndexOf('#');
+            if (end >= 0) { text = text.Substring(0, end); }
+
+            int depth = 0;
+            foreach (string segment in Uri.UnescapeDataString(text).Replace('\\', '/').Split('/'))
+            {
+                if (segment == "..")
+                {
+                    if (--depth < 0) { return true; }
+                }
+                else if (segment.Length > 0 && segment != ".")
+                {
+                    depth++;
+                }
+            }
+
+            return false;
         }
 
         private static string UpperSnake(string value)

@@ -105,13 +105,14 @@ function rebaseRunRepoless(run: Run): RebaseResult {
   // root, so it is a leak the final assertion rejects.
   walkArtifactLocations(run, (al) => {
     if (al.uriBaseId) referencedBaseIds.add(al.uriBaseId);
-    if (al.uri && isRootedLocalShape(al.uri)) leakUris.push(al.uri);
+    if (al.uri && (isRootedLocalShape(al.uri) || escapesBase(al.uri))) leakUris.push(al.uri);
   });
 
   // Drop the transient local file:// root from each base, keeping the base symbol (and any
   // description / parent chain) so locations remain <BASE>-relative.
   if (run.originalUriBaseIds) {
     for (const entry of Object.values(run.originalUriBaseIds)) {
+      if (entry?.uri && escapesBase(entry.uri, false)) leakUris.push(entry.uri);
       if (entry?.uri && entry.uri.startsWith('file:')) {
         entry.uri = undefined;
       }
@@ -280,8 +281,12 @@ function rewriteLocation(
 
   const abs = tryReconstructAbsoluteUri(al, inputBases);
   if (!abs) {
-    if (al.uriBaseId) referencedBaseIds.add(al.uriBaseId);
-    if (isRootedLocalShape(al.uri)) leakUris.push(al.uri);
+    if (al.uriBaseId) {
+      referencedBaseIds.add(al.uriBaseId);
+      leakUris.push(al.uri);
+    } else if (isRootedLocalShape(al.uri) || escapesBase(al.uri)) {
+      leakUris.push(al.uri);
+    }
     return;
   }
 
@@ -337,6 +342,27 @@ function isRootedLocalShape(uri: string): boolean {
   if (uri.length === 0) return false;
   if (uri[0] === '/' || uri[0] === '\\') return true;
   return uri.length >= 2 && uri[1] === ':' && /[A-Za-z]/.test(uri[0]);
+}
+
+// A relative reference whose '..' segments climb above its base would point outside it.
+// URL parsing trims trailing spaces and C0 controls; leading ones stay in the path because the leaf
+// is appended to its parent before parsing. Base definitions get a trailing '/' first, so they are
+// not trimmed.
+function escapesBase(uri: string, trim = true): boolean {
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(uri)) return false;
+  // URL parsing drops tabs and line breaks, so drop them before counting segments too.
+  const path = (trim ? uri.replace(/[\x00-\x20]+$/, '') : uri)
+    .replace(/[\t\r\n]/g, '')
+    .split(/[?#]/, 1)[0].replace(/%2e/gi, '.').replace(/%2f|%5c|\\/gi, '/');
+  let depth = 0;
+  for (const segment of path.split('/')) {
+    if (segment === '..') {
+      if (--depth < 0) return true;
+    } else if (segment && segment !== '.') {
+      depth++;
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------

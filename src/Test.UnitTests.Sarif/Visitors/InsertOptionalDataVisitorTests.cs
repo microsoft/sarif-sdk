@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft. All rights reserved.
+// Copyright (c) Microsoft. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System;
@@ -1099,6 +1099,98 @@ print(x)
 
             run.Artifacts[0].Contents?.Text?.Should().NotBeNull();
             run.Artifacts[0].Contents.Text.Should().Be(inputFileText);
+        }
+
+        [Fact]
+        public void InsertOptionalDataVisitor_BasedLocationEscapingBase_DoesNotReadFiles()
+        {
+            Run run = CreateRunWithEscapingLocation(indexOnly: false);
+
+            VisitWithoutFileSystemAccess(run,
+                                         OptionallyEmittedData.RegionSnippets |
+                                         OptionallyEmittedData.ContextRegionSnippets |
+                                         OptionallyEmittedData.ComprehensiveRegionProperties |
+                                         OptionallyEmittedData.ContextRegionSnippetPartialFingerprints |
+                                         OptionallyEmittedData.RollingHashPartialFingerprints |
+                                         OptionallyEmittedData.Hashes |
+                                         OptionallyEmittedData.TextFiles);
+
+            run.Results[0].PartialFingerprints.Should().BeNull();
+        }
+
+        [Fact]
+        public void InsertOptionalDataVisitor_IndexOnlyLocationEscapingBase_DoesNotReadFiles()
+        {
+            Run run = CreateRunWithEscapingLocation(indexOnly: true);
+
+            VisitWithoutFileSystemAccess(run,
+                                         OptionallyEmittedData.RegionSnippets |
+                                         OptionallyEmittedData.ContextRegionSnippets |
+                                         OptionallyEmittedData.ContextRegionSnippetPartialFingerprints);
+
+            run.Results[0].PartialFingerprints.Should().BeNull();
+        }
+
+        [Fact]
+        public void InsertOptionalDataVisitor_GitBlameForBasedLocationEscapingBase_DoesNotThrow()
+        {
+            Run run = CreateRunWithEscapingLocation(indexOnly: false);
+
+            VisitWithoutFileSystemAccess(run, OptionallyEmittedData.GitBlameInformation);
+
+            run.Results[0].Properties.Should().BeNull();
+        }
+
+        private static Run CreateRunWithEscapingLocation(bool indexOnly)
+        {
+            const string uriBaseId = "SRCROOT";
+            var escapingLocation = new ArtifactLocation
+            {
+                Uri = new Uri("../../other.txt", UriKind.Relative),
+                UriBaseId = uriBaseId
+            };
+
+            return new Run
+            {
+                OriginalUriBaseIds = new Dictionary<string, ArtifactLocation>
+                {
+                    [uriBaseId] = new ArtifactLocation { Uri = new Uri("file:///c:/scan/root/", UriKind.Absolute) }
+                },
+                Artifacts = indexOnly ? new[] { new Artifact { Location = escapingLocation } } : null,
+                Results = new[]
+                {
+                    new Result
+                    {
+                        Locations = new[]
+                        {
+                            new Location
+                            {
+                                PhysicalLocation = new PhysicalLocation
+                                {
+                                    ArtifactLocation = indexOnly ? new ArtifactLocation { Index = 0 } : escapingLocation,
+                                    Region = new Region { StartLine = 1 }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+        }
+
+        private static void VisitWithoutFileSystemAccess(Run run, OptionallyEmittedData dataToInsert)
+        {
+            var mockFileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
+            mockFileSystem.Setup(x => x.FileExists(It.Is<string>(p => p.EndsWith("git.exe", StringComparison.OrdinalIgnoreCase)))).Returns(false);
+            var mockProcessRunner = new Mock<GitHelper.ProcessRunner>(MockBehavior.Strict);
+
+            var visitor = new InsertOptionalDataVisitor(dataToInsert,
+                                                        new FileRegionsCache(fileSystem: mockFileSystem.Object),
+                                                        fileSystem: mockFileSystem.Object,
+                                                        processRunner: mockProcessRunner.Object);
+
+            visitor.VisitRun(run);
+
+            mockProcessRunner.VerifyNoOtherCalls();
         }
     }
 }

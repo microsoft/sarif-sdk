@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Security;
 
 namespace Microsoft.CodeAnalysis.Sarif
 {
@@ -37,35 +39,91 @@ namespace Microsoft.CodeAnalysis.Sarif
             //    - whose Uri is absolute (success), or
             //      which lacks a UriBaseId property (failure), or
             //    - whose UriBaseId is not defined in originalUriBaseIds (failure), or
+            //    - whose UriBaseId was already visited (failure), or
             //    - which lacks a Uri property (failure).
+            var relativeBases = new List<Uri>();
+            var visitedBaseIds = new HashSet<string>(StringComparer.Ordinal);
             ArtifactLocation artifactLocation = this;
-            Uri stemUri = this.Uri;
-            string resolvedBaseString = null;
-            while (!stemUri.IsAbsoluteUri)
+            while (true)
             {
                 if (string.IsNullOrEmpty(artifactLocation.UriBaseId) ||
+                    !visitedBaseIds.Add(artifactLocation.UriBaseId) ||
                     !originalUriBaseIds.TryGetValue(artifactLocation.UriBaseId, out artifactLocation) ||
-                    artifactLocation.Uri == null)
+                    artifactLocation?.Uri == null)
                 {
                     return false;
                 }
 
-                string artifactLocationOriginalUriString = artifactLocation.Uri.OriginalString;
-                if (!artifactLocation.Uri.ToString().EndsWith("/")) { artifactLocationOriginalUriString += "/"; }
-                resolvedBaseString = artifactLocationOriginalUriString;
-                stemUri = new Uri(artifactLocationOriginalUriString + stemUri.OriginalString, UriKind.RelativeOrAbsolute);
+                if (artifactLocation.Uri.IsAbsoluteUri) { break; }
+
+                relativeBases.Add(artifactLocation.Uri);
             }
 
-            // A relative reference must resolve at or beneath its base; '../' escapes (path traversal) are unresolvable.
-            var baseUri = new Uri(resolvedBaseString, UriKind.Absolute);
-            if (!baseUri.IsBaseOf(stemUri))
+            try
+            {
+                // Resolve top-down; each relative reference must stay at or beneath its parent base.
+                string parentString = WithTrailingSlash(artifactLocation.Uri);
+                Uri stemUri = null;
+                for (int i = relativeBases.Count; i >= 0; i--)
+                {
+                    string childString = parentString + (i > 0 ? WithTrailingSlash(relativeBases[i - 1]) : this.Uri.OriginalString);
+                    stemUri = new Uri(childString, UriKind.RelativeOrAbsolute);
+                    if (!IsContainedIn(new Uri(parentString, UriKind.Absolute), stemUri))
+                    {
+                        return false;
+                    }
+
+                    parentString = childString;
+                }
+
+                resolvedUri = stemUri;
+                return true;
+            }
+            catch (Exception e) when (e is UriFormatException ||
+                                      e is ArgumentException ||
+                                      e is NotSupportedException ||
+                                      e is InvalidOperationException ||
+                                      e is IOException ||
+                                      e is SecurityException)
+            {
+                return false;
+            }
+        }
+
+        private static string WithTrailingSlash(Uri uri)
+        {
+            return uri.ToString().EndsWith("/") ? uri.OriginalString : uri.OriginalString + "/";
+        }
+
+        private static bool IsContainedIn(Uri baseUri, Uri uri)
+        {
+            if (!uri.IsAbsoluteUri ||
+                !string.IsNullOrEmpty(baseUri.Query) ||
+                !string.IsNullOrEmpty(baseUri.Fragment) ||
+                !baseUri.IsBaseOf(uri))
             {
                 return false;
             }
 
-            // If we got here, we found an absolute URI.
-            resolvedUri = stemUri;
-            return true;
+            // Uri already removes dot segments from the path, so any '..' left (e.g. in the query) would be
+            // resolved by the file system, which may treat '\' differently from the comparison below.
+            // Readers open GetFilePath() for non-file URIs too, so check this first.
+            string filePath = uri.GetFilePath();
+            if (Array.IndexOf(filePath.Split('/', '\\'), "..") >= 0) { return false; }
+
+            if (!baseUri.IsFile) { return true; }
+
+            // The file system, not the URI parser, decides which file is read, so compare the
+            // normalized paths that readers use.
+            string basePath = GetFullPath(baseUri.LocalPath).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            return GetFullPath(uri.LocalPath).StartsWith(basePath, StringComparison.Ordinal) &&
+                   GetFullPath(filePath).StartsWith(basePath, StringComparison.Ordinal);
+        }
+
+        // Off Windows, LocalPath renders DOS and UNC file URIs with '\', which is not a separator there.
+        private static string GetFullPath(string path)
+        {
+            return Path.GetFullPath(path.Replace('\\', '/'));
         }
 
         public static ArtifactLocation CreateFromFilesDictionaryKey(string key, string parentKey = null)
