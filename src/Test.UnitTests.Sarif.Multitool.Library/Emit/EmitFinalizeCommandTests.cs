@@ -175,6 +175,59 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
         }
 
         [Fact]
+        public void Run_WithNoRepo_DotDotHiddenMidPath_FailsBeforeEnrichmentNormalizesIt()
+        {
+            AssertMidPathClimbFails(RepoLessRunHeader(), noRepo: true);
+        }
+
+        [Fact]
+        public void Run_DotDotHiddenMidPath_FailsBeforeEnrichmentNormalizesIt()
+        {
+            AssertMidPathClimbFails(RunHeader(), noRepo: false);
+        }
+
+        private void AssertMidPathClimbFails(Run header, bool noRepo)
+        {
+            var result = new Result
+            {
+                RuleId = "NOVEL-x",
+                Message = new Message { Text = "x" },
+                Locations = new[]
+                {
+                    new Location
+                    {
+                        PhysicalLocation = new PhysicalLocation
+                        {
+                            ArtifactLocation = new ArtifactLocation { Uri = new Uri("src/../../x.cs", UriKind.Relative), UriBaseId = "SRCROOT" },
+                        },
+                    },
+                },
+            };
+            SeedWip((SarifEventKinds.RunHeader, header), (SarifEventKinds.Result, result));
+
+            int exit;
+            string capturedStderr;
+            using (var writer = new StringWriter())
+            {
+                TextWriter original = Console.Error;
+                Console.SetError(writer);
+                try
+                {
+                    exit = new EmitFinalizeCommand().Run(new EmitFinalizeOptions { OutputFilePath = OutPath, NoRepo = noRepo });
+                }
+                finally
+                {
+                    Console.SetError(original);
+                }
+
+                capturedStderr = writer.ToString();
+            }
+
+            exit.Should().Be(CommandBase.FAILURE);
+            capturedStderr.Should().Contain("src/../../x.cs");
+        }
+
+        [Fact]
         public void Run_WithoutNoRepo_AndNoVersionControl_FailsWithNudgeToNoRepo()
         {
             SeedWip(

@@ -57,6 +57,11 @@ test('no-repo rejects a climb hidden by a trailing space that URL parsing trims'
   assert.equal(rebaseRun(run, true).success, false);
 });
 
+test('no-repo accepts a leading space, which stays part of the path under its base', () => {
+  const run = runWith({ ROOT: { uri: 'file:///scan/root/' } }, { uri: ' ../inside.ts', uriBaseId: 'ROOT' });
+  assert.equal(rebaseRun(run, true).success, true);
+});
+
 test('repo mode rejects an unresolved based reference whose base id matches a minted id', () => {
   const run = runWith(
     { ROOT: { uri: 'file:///src/sarif-sdk/' }, SRCROOT: { uri: '../sibling/', uriBaseId: 'ROOT' } },

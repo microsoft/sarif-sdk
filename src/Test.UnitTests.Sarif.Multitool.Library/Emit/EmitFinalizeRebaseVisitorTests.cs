@@ -202,6 +202,18 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
         }
 
         [Fact]
+        public void Repoless_LeadingSpaceStaysInsideBase_Succeeds()
+        {
+            var run = new Run
+            {
+                OriginalUriBaseIds = Bases(("SRCROOT", "file:///d:/scan/root/")),
+                Results = new[] { ResultAt(" ../inside.cs", "SRCROOT") },
+            };
+
+            VisitRepoless(run).Success.Should().BeTrue();
+        }
+
+        [Fact]
         public void Repoless_EscapingRelativeBaseDefinition_FailsAsLeak()
         {
             var run = new Run

@@ -591,15 +591,15 @@ namespace Microsoft.CodeAnalysis.Sarif.Multitool
         }
 
         // A relative reference whose '..' segments climb above its base would point outside it.
-        // The query is kept because the .NET file reader appends it to the path. Uri trims spaces and
-        // controls around a reference it parses on its own; base definitions are joined onto their
-        // parent first, so they are not trimmed.
+        // The query is kept because the .NET file reader appends it to the path. Uri trims trailing
+        // spaces and controls; leading ones stay in the path because the leaf is appended to its
+        // parent before parsing. Base definitions get a trailing '/' first, so they are not trimmed.
         private static bool EscapesBase(Uri uri, bool trim = true)
         {
             if (uri.IsAbsoluteUri) { return false; }
 
             string text = uri.OriginalString ?? string.Empty;
-            if (trim) { text = text.Trim(LeafTrimChars); }
+            if (trim) { text = text.TrimEnd(LeafTrimChars); }
             int end = text.IndexOf('#');
             if (end >= 0) { text = text.Substring(0, end); }
 
